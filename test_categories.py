@@ -317,3 +317,46 @@ def test_restyling_does_not_move_expenses_and_invalidates_previews(client):
             json={**plan, "style": {**style, **invalid}},
         )
         assert response.status_code == 422
+
+
+def test_create_category_during_expense_edit(client):
+    for day in ("01.03.2026", "02.03.2026"):
+        ledger.ingest(record("Cykelsmed", day), save=True)
+    style = {"icon": "Bike", "color": "#3468d9"}
+    response = client.patch(
+        "/api/expense/1",
+        json={
+            "category": {"name": "  Min   cykel ", "style": style},
+            "exclude": True,
+            "remember": True,
+        },
+    )
+    assert response.is_success
+    data = ledger.ledger()
+    assert data["styles"] == {"Min cykel": style}
+    assert data["labels"]["Min cykel"] == "Min cykel"
+    assert {row["category"] for row in data["rows"]} == {"Min cykel"}
+    assert {row["id"]: row["excluded"] for row in data["rows"]} == {1: "Manual", 2: ""}
+    assert ledger.ingest(record("Cykelsmed", "03.03.2026"))["rows"][0]["category"] == "Min cykel"
+
+
+def test_rejected_new_category_leaves_expense_and_rules_unchanged(client):
+    ledger.ingest(record("Netto"), save=True)
+    before = ledger.ledger()
+    for row_id, name, color, status in (
+        (1, "dagligvarer", "#3468d9", 422),
+        (1, "  ", "#3468d9", 422),
+        (1, "Udlæg", "#3468d9", 422),
+        (1, "Cykler", "invalid", 422),
+        (999, "Cykler", "#3468d9", 404),
+    ):
+        response = client.patch(
+            f"/api/expense/{row_id}",
+            json={
+                "category": {"name": name, "style": {"icon": "Bike", "color": color}},
+                "exclude": True,
+                "remember": True,
+            },
+        )
+        assert response.status_code == status
+        assert ledger.ledger() == before

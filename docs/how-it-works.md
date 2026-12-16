@@ -20,6 +20,8 @@ Fjernes en import, forsvinder dens posteringer og individuelle rettelser. Gemte 
 
 **Ny kategori** opretter en kategori for hele husstanden. Standardkategorier kan omdøbes, bortset fra **Ukategoriseret**. Kun egne kategorier kan slettes. I skal vælge, hvor tilknyttede posteringer og regler skal flyttes hen. En navneændring slår igennem i hele historikken.
 
+I kan også oprette en kategori direkte fra en postering. Åbn posteringen, tryk på kategorien og vælg **Opret ny kategori**. Skriv et navn, vælg ikon og farve, og tryk på **Opret kategori og gem**. Kategorien og ændringen af posteringen gemmes sammen. **Annuller** fører tilbage til den tidligere valgte kategori.
+
 **Udelad fra udgifter** er en status, som bruges til fx udlæg. Kategorien bevares. Udeladte poster indgår hverken i forbrug, gennemsnit, median, grafer, spareforslag, filsummer, chatberegninger eller MCP. Vælg **Vis alle udeladte** under **Kategorier** eller **Posteringer** for at se alle datoer og konti. Det omfatter også automatiske udeladelser som kortbetalinger og overførsler. Søg, vælg kategori eller afgræns perioden efter behov. Fjern markeringen og gem for at medregne en postering igen.
 
 Vælg handlingen **Udelad fra udgifter** i en regel, eller bed chatten om fx “Udelad posteringer med teksten Firmaudlæg, også tidligere køb”. Sletning af reglen ændrer ikke tidligere udeladelser. Hvis en regel anvendes på hele historikken igen, kan tidligere genaktiverede poster blive udeladt igen.

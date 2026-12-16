@@ -161,9 +161,22 @@ export function CategoryBadge({ book, name, appearance, children }) {
   );
 }
 
-export function StylePicker({ value, onChange }) {
+export function CategoryFields({ name, style, patch, autoFocus }) {
   return (
     <>
+      <label>
+        Kategorinavn
+        <span className="categoryName">
+          <CategoryIcon appearance={style} />
+          <input
+            autoFocus={autoFocus}
+            value={name}
+            maxLength={60}
+            placeholder="Fx Kæledyr"
+            onChange={(e) => patch({ name: e.target.value })}
+          />
+        </span>
+      </label>
       <fieldset className="styleChoices">
         <legend>Farve</legend>
         {palette.map(([, color, label]) => (
@@ -172,16 +185,16 @@ export function StylePicker({ value, onChange }) {
               type="radio"
               name="color"
               aria-label={label}
-              checked={value.color === color}
-              onChange={() => onChange({ ...value, color })}
+              checked={style.color === color}
+              onChange={() => patch({ style: { ...style, color } })}
             />
             <span style={{ background: color }}>
-              {value.color === color && <Check size={17} />}
+              {style.color === color && <Check size={17} />}
             </span>
           </label>
         ))}
       </fieldset>
-      <fieldset className="styleChoices" style={{ "--category": value.color }}>
+      <fieldset className="styleChoices" style={{ "--category": style.color }}>
         <legend>Ikon</legend>
         {Object.entries(icons).map(([icon, [Icon, label]]) => (
           <label key={icon} title={label}>
@@ -189,8 +202,8 @@ export function StylePicker({ value, onChange }) {
               type="radio"
               name="icon"
               aria-label={label}
-              checked={value.icon === icon}
-              onChange={() => onChange({ ...value, icon })}
+              checked={style.icon === icon}
+              onChange={() => patch({ style: { ...style, icon } })}
             />
             <Icon size={20} />
           </label>

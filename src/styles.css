@@ -1508,6 +1508,7 @@ dialog[open] .inside > .block.dark {
 .settings [role="status"] {
   color: #166553;
 }
+.expenseFields,
 .settings fieldset {
   margin: 0;
   padding: 0;
@@ -1913,6 +1914,51 @@ dialog[open] .inside > .block.dark {
 }
 .categoryOptions .categoryIcon {
   --category: #697381;
+}
+.expenseDialog {
+  scroll-padding-bottom: 82px;
+}
+.expenseSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.expenseSummary h3 {
+  margin: 0 0 4px;
+}
+.expenseSummary h2 {
+  text-align: right;
+}
+.expenseSummary h2 small {
+  font-family: "Inter Variable", Arial, sans-serif;
+  letter-spacing: normal;
+}
+.expenseSave {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-block: 14px;
+  margin-bottom: -14px;
+}
+.expenseSave .block {
+  margin-top: 0;
+}
+.expenseSave p {
+  margin: 0 0 8px;
+}
+.expenseFields .section {
+  margin: 18px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.expenseFields .section h3 {
+  margin: 0;
+}
+.expenseFields .section + label {
+  margin-top: 10px;
 }
 .categoryName {
   margin-top: 8px;

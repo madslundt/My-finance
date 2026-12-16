@@ -12,7 +12,7 @@ import {
   CategoryBadge,
   CategoryIcon,
   CategoryPicker,
-  StylePicker,
+  CategoryFields,
   categoryStyle,
   suggestStyle,
 } from "./Category";
@@ -511,24 +511,7 @@ export function ManageDialog({ initial, book, close, complete }) {
             <p>Nuværende navn · {book.labels[plan.category]}</p>
           )}
           {editingCategory && (
-            <>
-              <label>
-                Kategorinavn
-                <span className="categoryName">
-                  <CategoryIcon appearance={style} />
-                  <input
-                    value={plan.name}
-                    maxLength={60}
-                    placeholder="Fx Kæledyr"
-                    onChange={(e) => patch({ name: e.target.value })}
-                  />
-                </span>
-              </label>
-              <StylePicker
-                value={style}
-                onChange={(style) => patch({ style })}
-              />
-            </>
+            <CategoryFields name={plan.name} style={style} patch={patch} />
           )}
           {plan.action === "delete_category" && (
             <>

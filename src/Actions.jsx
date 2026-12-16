@@ -1,4 +1,9 @@
-import { CategoryBadge, CategoryPicker } from "./Category";
+import {
+  CategoryBadge,
+  CategoryFields,
+  CategoryPicker,
+  suggestStyle,
+} from "./Category";
 import { useState, useRef, useEffect } from "react";
 import Markdown from "react-markdown";
 import {
@@ -385,60 +390,129 @@ export function ImportList({ book, refresh, openBatch, upload }) {
 
 export function Edit({ entry, book, close, refresh }) {
   const [category, setCategory] = useState(entry.category),
+    [draft, setDraft] = useState(null),
+    [busy, setBusy] = useState(false),
+    [saved, setSaved] = useState(false),
     [exclude, setExclude] = useState(!!entry.excluded),
     [remember, setRemember] = useState(false),
     [error, setError] = useState("");
+  const style = draft && (draft.style ?? suggestStyle(book, draft.name));
+  function changeDraft(next) {
+    setDraft(next);
+    setError("");
+  }
   async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
     try {
-      await api(
-        "expense/" + entry.id,
-        { category, exclude, remember },
-        "PATCH",
-      );
+      if (!saved) {
+        await api(
+          "expense/" + entry.id,
+          {
+            category: draft ? { name: draft.name, style } : category,
+            exclude,
+            remember,
+          },
+          "PATCH",
+        );
+        setSaved(true);
+      }
       await refresh();
       close();
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <Dialog title="Postering" close={close}>
-      <h3>{entry.merchant}</h3>
-      <p>
-        {shortDate(entry.day)} · {entry.account}
-      </p>
-      <h2>
-        {money(entry.cents, true)} {entry.cents < 0 ? "tilbagebetalt" : ""}
-      </h2>
-      <div className="categoryField">
-        Kategori
-        <CategoryPicker book={book} value={category} onChange={setCategory} />
+    <Dialog
+      title="Postering"
+      close={() => !busy && close()}
+      variant={draft ? "manageDialog expenseDialog" : "expenseDialog"}
+    >
+      <div className="expenseSummary">
+        <div>
+          <h3>{entry.merchant}</h3>
+          <small>
+            {shortDate(entry.day)} · {entry.account}
+          </small>
+        </div>
+        <h2>
+          {money(entry.cents, true)}
+          {entry.cents < 0 && <small>tilbagebetalt</small>}
+        </h2>
       </div>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={remember}
-          onChange={(e) => setRemember(e.target.checked)}
-        />
-        Brug kategorien til alle tidligere og fremtidige posteringer med samme
-        beskrivelse
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={exclude}
-          onChange={(e) => setExclude(e.target.checked)}
-        />
-        Udelad fra udgifter {entry.excluded ? " · " + da(entry.excluded) : ""}
-      </label>
-      <small>
-        Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
-        posteringen igen.
-      </small>
-      <button className="dark block" onClick={submit}>
-        Gem ændringer
-      </button>
-      {error && <p role="alert">{error}</p>}
+      <fieldset className="expenseFields" disabled={busy || saved}>
+        {draft ? (
+          <>
+            <div className="section">
+              <h3>Ny kategori</h3>
+              <button
+                type="button"
+                className="plain more"
+                onClick={() => changeDraft(null)}
+              >
+                Annuller
+              </button>
+            </div>
+            <CategoryFields
+              autoFocus
+              name={draft.name}
+              style={style}
+              patch={(values) => changeDraft({ ...draft, ...values })}
+            />
+          </>
+        ) : (
+          <div className="categoryField">
+            Kategori
+            <CategoryPicker
+              book={book}
+              value={category}
+              onChange={setCategory}
+              onCreate={(name) => changeDraft({ name })}
+            />
+          </div>
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          Brug kategorien til alle tidligere og fremtidige posteringer med samme
+          beskrivelse
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={exclude}
+            onChange={(e) => setExclude(e.target.checked)}
+          />
+          Udelad fra udgifter {entry.excluded ? " · " + da(entry.excluded) : ""}
+        </label>
+        <small>
+          Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
+          posteringen igen.
+        </small>
+      </fieldset>
+      <div className="expenseSave">
+        {error && <p role="alert">{error}</p>}
+        <button
+          className="dark block"
+          disabled={busy || (draft && !draft.name.trim())}
+          onClick={submit}
+        >
+          {busy
+            ? "Vent…"
+            : saved
+              ? "Gemt · Hent posteringer igen"
+              : draft
+                ? "Opret kategori og gem"
+                : "Gem ændringer"}
+        </button>
+      </div>
     </Dialog>
   );
 }

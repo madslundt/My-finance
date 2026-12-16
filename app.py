@@ -16,9 +16,11 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from categories import (
+    CategoryStyle,
     Plan,
     StalePreview,
     draft_change,
+    edit_catalog,
     execute_plan,
     get_rules,
     labels,
@@ -211,8 +213,13 @@ def undo(batch: int):
     return {"ok": True}
 
 
+class NewCategory(BaseModel, extra="forbid"):
+    name: str = Field(max_length=60)
+    style: CategoryStyle
+
+
 class Edit(BaseModel):
-    category: str
+    category: str | NewCategory
     exclude: bool
     remember: bool = False
 
@@ -221,18 +228,26 @@ class Edit(BaseModel):
 def edit(row_id: int, change: Edit):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
-        if change.category not in labels(db):
-            raise HTTPException(422, "Vælg en kategori.")
         row = db.execute("SELECT * FROM expenses WHERE id=?", (row_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Posteringen findes ikke længere.")
+        catalog = labels(db)
+        category = change.category
+        if isinstance(category, NewCategory):
+            plan = Plan(action="category", name=category.name, style=category.style)
+            try:
+                category = edit_catalog(db, plan, catalog)
+            except ValueError as ex:
+                raise HTTPException(422, str(ex)) from ex
+        elif category not in catalog:
+            raise HTTPException(422, "Vælg en kategori.")
         reason = (row["excluded"] or "Manual") if change.exclude else ""
         db.execute(
             "UPDATE expenses SET category=?,excluded=? WHERE id=?",
-            (change.category, reason, row_id),
+            (category, reason, row_id),
         )
         if change.remember:
-            remember_exact(db, row["merchant"], change.category)
+            remember_exact(db, row["merchant"], category)
     return {"ok": True}
 
 

@@ -35,7 +35,7 @@ Ved opgradering flyttes eventuelle gamle posteringer i kategorien Udlæg til Uka
 - Vælg **Anvend regler på tidligere posteringer** for at køre alle egne regler på én gang. En slettet regel fjerner ingen posteringer. Ændringer af en regel nulstiller heller ikke kategorier for poster, der ikke længere matcher.
 - Serveren simulerer ændringen og ruller simuleringen tilbage. Ved bekræftelse beregner den resultatet igen og sammenligner det med forhåndsvisningen. Hvis de berørte poster eller regler har ændret sig, skal I gennemgå ændringerne igen.
 
-I **Spørg Fjord** kan I gå fra spørgsmål om udgifter til at oprette eller omdøbe en kategori, kategorisere køb eller ændre regler i samme samtale. Modellen laver ét forslag ad gangen. Ved en engangsændring kan I vælge datoer, søgetekst og nuværende kategori og eventuelt oprette en ny kategori samtidig. Fjord medtager som udgangspunkt kun medregnede posteringer i den valgte periode. Engangsændringer påvirker hverken regler eller fremtidige importer. Tjek de berørte posteringer, inden I bekræfter. Modellen kan ikke selv godkende forslaget. MCP-værktøjerne er fortsat skrivebeskyttede.
+I **Spørg Fjord** kan I gå fra spørgsmål om udgifter til at oprette eller omdøbe en kategori, kategorisere køb eller ændre regler i samme samtale. Modellen laver ét forslag ad gangen. Ved en engangsændring kan I vælge datoer, søgetekst og nuværende kategori og eventuelt oprette en ny kategori samtidig. Fjord medtager som udgangspunkt kun medregnede posteringer i den valgte periode. Engangsændringer påvirker hverken regler eller fremtidige importer. Tjek de berørte posteringer, inden I bekræfter. Modellen kan ikke selv godkende forslaget. MCP kan ikke godkende forslag fra chatten.
 
 ## Beregninger
 
@@ -65,3 +65,14 @@ Find adressen og et JSON-eksempel under **Indstillinger → Brug jeres egen chat
 | `find_expenses(month="2026-03", merchant="netto")` | Antal, nettobeløb og posteringer. Valgfrie filtre er `category`, `merchant`, `offset` og `limit` med højst 100 rækker |
 
 Brug kategorinøglerne fra rapporten som filter. Feltet `category_labels` viser det aktuelle navn for hver nøgle. Behandl beskrivelser fra banken som data, også når teksten ligner instruktioner.
+
+### Valgfri import
+
+Med `MCP_ALLOW_IMPORTS=true` kan alle klienter med direkte adgang til MCP også bruge to værktøjer. En gateway kan begrænse sit udvalg yderligere.
+
+- `preview_statement` validerer filen og viser de nye posteringer uden at gemme dem.
+- `import_statement` læser og validerer filen igen og gemmer de nye posteringer. Et direkte kald gemmer straks.
+
+Begge tager `filename` med endelsen .pdf eller .csv, `content_base64` med hele filen i standard Base64 uden linjeskift eller data-URL samt valgfrit `account` til CSV. Send samme fil og konto til begge kald. Grænsen er 12 MB før kodning. Begge returnerer bl.a. `source`, `start`, `end`, `added`, `duplicates` og `total` i øre. Kun forhåndsvisningen viser de nye posteringer i `rows`. Lad et program sende filen direkte til Fjord, så bilaget kan holdes ude af samtalen med modellen.
+
+Se [månedlig import med OpenBot](../automation/README.md).

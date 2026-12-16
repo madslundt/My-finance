@@ -38,6 +38,8 @@ Under **Indstillinger** kan I angive API-adresse, modelnavn og eventuel nøgle t
 
 Chatten sender samtalen, kategorier, egne regler og udvalgte forbrugsdata til den valgte modelserver. Vælg en lokal server, hvis oplysningerne skal blive på hjemmenetværket. Under **Indstillinger → Brug jeres egen chatbot med MCP** kan I kopiere adressen og et [eksempel på MCP-konfigurationen](mcp.example.json) til en betroet chatbot.
 
+MCP har som standard læseadgang. Med `MCP_ALLOW_IMPORTS=true` kan I også [importere via MCP](docs/how-it-works.md#valgfri-import) og [hente månedens faktura fra Outlook med OpenBot](automation/README.md).
+
 ## Dokumentation
 
 - [Krav og afgrænsning](docs/requirements.md) beskriver formål, dataformater og funktioner.

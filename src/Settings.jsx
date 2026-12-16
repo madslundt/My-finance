@@ -257,8 +257,8 @@ function McpSettings() {
       </div>
       <p>
         En chatbot med MCP kan læse jeres posteringer, kategorier og forbrug
-        over tid. Den kan ikke ændre regnskabet via MCP. I kan bruge den
-        uafhængigt af sprogmodellen i Fjord.
+        over tid. Hvis serveren har <code>MCP_ALLOW_IMPORTS=true</code>, kan
+        chatbotten også forhåndsvise og importere PDF- og CSV-filer.
       </p>
       <ol>
         <li>

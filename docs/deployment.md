@@ -16,6 +16,7 @@ Der behøves ingen konfigurationsfil ved første start. Kopiér eventuelt [.env.
 | --- | --- |
 | `FJORD_BIND` | Lytteadresse på værten. Standard er `127.0.0.1`. Vælg værtens private LAN-adresse til telefoner og andre computere. |
 | `FJORD_PORT` | Port på værten, normalt `18088`. |
+| `MCP_ALLOW_IMPORTS` | Standard er `false`. Vælg `true` for at tillade alle direkte MCP-klienter at [forhåndsvise og importere filer](how-it-works.md#valgfri-import). |
 | `MCP_ALLOWED_HOSTS` | Ekstra tilladte Host-værdier for MCP adskilt af komma, eksempelvis `fjord.lan:18088`. Medtag den adresse og port, agenten bruger. |
 | `LLM_BASE_URL` og `LLM_MODEL` | Valgfrie standarder for API-adresse og modelnavn. |
 | `LLM_ALLOWED_URLS` | Valgfri kommasepareret liste over præcise API-adresser for både test og chat. Tom liste tillader frit valg. |

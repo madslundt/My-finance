@@ -17,7 +17,7 @@ Fjord skal gøre det muligt for en husstand at se, hvad pengene går til, og fin
 | Analyse | Overblik, kategorier og posteringer følger valget. Vis forrige periode samt årets gennemsnit og median pr. måned. Oplys, hvilke måneder og filer der indgår. |
 | Besparelser | Vis et regneeksempel, når datagrundlaget tillader det. En valgfri sprogmodel kan besvare opfølgende spørgsmål på dansk. |
 | Model | Brugeren kan teste og gemme API-adresse, model og eventuel nøgle via browseren. Testen må ikke sende regnskabsdata. En gemt nøgle må ikke vises igen eller flyttes til en anden adresse. |
-| Agenter | Et MCP-endpoint stiller læseværktøjer til rådighed uden mulighed for at importere, ændre data eller læse nøgler. |
+| Agenter | MCP giver som standard kun læseadgang til regnskabet. Serveren kan særskilt tillade forhåndsvisning og import af én fil ad gangen. Ingen MCP-værktøjer giver adgang til nøgler. |
 
 ## Input
 

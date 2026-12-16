@@ -191,7 +191,8 @@ function App() {
   const organize = tab === "Kategorier";
   const settings = tab === "Indstillinger";
   const overview = tab === "Overblik" && !!book.rows.length;
-  const transactions = tab === "Posteringer" && !!book.rows.length;
+  const transactions =
+    tab === "Posteringer" && (book.rows.length > 0 || !!filters.category);
   const rows = book.rows.filter(
     (r) =>
       r.day >= period.start &&
@@ -203,10 +204,15 @@ function App() {
       r.merchant.toLowerCase().includes(filters.search.toLowerCase().trim()),
   );
   const excludedCount = book.rows.filter((r) => r.excluded).length;
-  async function showExcluded() {
-    await changePeriod(wholePeriod(book.rows));
-    go("Posteringer", { status: "Udeladt" });
+  async function openAllDates(patch) {
+    try {
+      if (period.kind !== "all") await refresh(null, wholePeriod(book.rows));
+      go("Posteringer", patch);
+    } catch (e) {
+      setNote(e.message);
+    }
   }
+  const showExcluded = () => openAllDates({ status: "Udeladt" });
   const setFilter = (patch) => setFilters((f) => ({ ...f, ...patch }));
   async function changePeriod(next) {
     try {
@@ -357,6 +363,9 @@ function App() {
             {...{ showExcluded, excludedCount }}
             book={book}
             open={(plan) => setDialog({ plan })}
+            openCategory={(category) =>
+              openAllDates({ category, status: "Alle poster" })
+            }
             ask={() => openChat(true)}
           />
         ) : settings ? (
@@ -443,10 +452,9 @@ function App() {
         ) : (
           <ImportList
             {...{ book, refresh, upload }}
-            openBatch={async (batch) => {
-              await changePeriod(wholePeriod(book.rows));
-              go("Posteringer", { batch, status: "Alle poster" });
-            }}
+            openBatch={(batch) =>
+              openAllDates({ batch, status: "Alle poster" })
+            }
           />
         )}
       </main>

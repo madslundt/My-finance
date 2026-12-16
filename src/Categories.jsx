@@ -56,7 +56,14 @@ function RuleActions({ item, edit, remove }) {
     </div>
   );
 }
-export function Categories({ book, open, ask, showExcluded, excludedCount }) {
+export function Categories({
+  book,
+  open,
+  openCategory,
+  ask,
+  showExcluded,
+  excludedCount,
+}) {
   const [query, setQuery] = useState("");
   const { rules, categories, labels, rows } = book;
   const example = categories.find((k) => labels[k].toLowerCase() === "kæledyr");
@@ -192,15 +199,23 @@ export function Categories({ book, open, ask, showExcluded, excludedCount }) {
           )
           .map((key) => (
             <div className="manageRow" key={key}>
-              <CategoryIcon appearance={categoryStyle(book, key)} />
-              <div>
-                <b>{labels[key]}</b>
-                <small>
-                  {isDefault(book, key) ? "Standard" : "Egen kategori"} ·{" "}
-                  {counts.get(key) || 0}{" "}
-                  {counts.get(key) === 1 ? "postering" : "posteringer"}
-                </small>
-              </div>
+              <button
+                className="plain categoryLink"
+                onClick={() => openCategory(key)}
+                aria-label={"Vis posteringer for " + labels[key]}
+              >
+                <CategoryIcon appearance={categoryStyle(book, key)} />
+                <span>
+                  <b>
+                    {labels[key]} <ArrowRight size={14} />
+                  </b>
+                  <small>
+                    {isDefault(book, key) ? "Standard" : "Egen kategori"} ·{" "}
+                    {counts.get(key) || 0}{" "}
+                    {counts.get(key) === 1 ? "postering" : "posteringer"}
+                  </small>
+                </span>
+              </button>
               {key !== "Uncategorised" && (
                 <RuleActions
                   item={labels[key]}

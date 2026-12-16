@@ -1,0 +1,38 @@
+# Krav og afgrænsning
+
+Fjord skal gøre det muligt for en husstand at se, hvad pengene går til, og finde udgifter, som kan ændres. Regnskabet er fælles. Der er ingen opdeling efter person.
+
+## Funktionelle krav
+
+| Område | Forventet adfærd |
+| --- | --- |
+| Adgang | Webappen er på dansk og kan bruges på mobil og computer uden login. Alle enheder bruger den samme database på serveren. |
+| Kort | Brugeren kan vælge flere fakturaer på én gang, kontrollere hver faktura og godkende de gyldige samlet. En afvigelse fra fakturaens sum afviser filen. |
+| Andre konti | Brugeren kan give hver CSV-konto et navn og importere overlappende udtræk. Fjord springer kendte posteringer over og bevarer ens køb, der optræder flere gange i samme fil. |
+| Kontrol | Forhåndsvisning ændrer ingen posteringer. Der skal være mulighed for at rette en kategori, huske en regel, fravælge en post og fjerne en import. |
+| Udgifter | Indtægter, kontosaldi og kortindbetalinger indgår ikke. Kortrefusioner reducerer udgifterne. Genkendte overførsler og kortbetalinger fra andre konti fravælges som udgangspunkt. |
+| Periode | Første visning bruger indeværende måned i Danmark. Genveje omfatter denne og forrige uge, måned, kvartal og år. Brugeren kan vælge alle datoer eller selv angive begge grænser. |
+| Analyse | Overblik, kategorier og posteringer følger valget. Vis forrige periode samt årets gennemsnit og median pr. måned. Oplys, hvilke måneder og filer der indgår. |
+| Besparelser | Vis et regneeksempel, når datagrundlaget tillader det. En valgfri sprogmodel kan besvare opfølgende spørgsmål på dansk. |
+| Model | Brugeren kan teste og gemme API-adresse, model og eventuel nøgle via browseren. Testen må ikke sende regnskabsdata. En gemt nøgle må ikke vises igen eller flyttes til en anden adresse. |
+| Agenter | Et MCP-endpoint stiller læseværktøjer til rådighed uden mulighed for at importere, ændre data eller læse nøgler. |
+
+## Input
+
+- Danske Bank Norwegian-fakturaer med tekstlag, synlig fakturaperiode og transaktionssum i DKK. Højst 60 sider pr. PDF, 24 PDF-filer pr. import, 12 MB pr. fil og 48 MB i alt. Scanninger kræver tekstgenkendelse uden for appen.
+- Én semikolonsepareret CSV-fil ad gangen i UTF-8 eller Windows-1252. Kolonnerne `Dato`, `Tekst` og `Beløb` skal findes. Kolonnerne kan stå i vilkårlig rækkefølge. `Status` er valgfri. Ekstra felter som saldo ignoreres.
+
+```csv
+Dato;Tekst;Beløb;Status
+04.01.2026;Eksempelbutik;-123,45;Bogført
+05.01.2026;Café;-74,00;Udført
+```
+
+Beløb er i DKK med decimalkomma og eventuelt punktum som tusindtalsseparator. Datoer kan have formatet `DD.MM.ÅÅÅÅ`, `DD-MM-ÅÅÅÅ`, `DD/MM/ÅÅÅÅ`, `ÅÅÅÅ-MM-DD` eller `DD.MM.ÅÅ`. Tom status, Udført, Bogført, Completed og Booked accepteres. Positive CSV-poster springes over, også eventuelle refusioner.
+
+## Driftskrav og grænser
+
+- En vært med Docker og Docker Compose v2 med understøttelse af `--wait` og `start_interval`. Bygningen kræver adgang til containerregistre, npm og PyPI. Ved normal brug leverer appen selv grafik, skrifttyper og frontend.
+- Én vedvarende, skrivbar datamappe. Brug én app-instans pr. regnskab. Brug kun et betroet netværk.
+- En moderne browser med understøttelse af dialoger, filvalg og datoer. Chat kræver desuden en kompatibel modelserver, som containeren kan nå.
+- Indlæsning sker manuelt. Appen henter ingen bankdata automatisk og beregner hverken indkomst, opsparingsrate, investeringer, formue eller tidspunkt for økonomisk uafhængighed.

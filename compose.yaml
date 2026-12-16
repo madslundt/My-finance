@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${FJORD_BIND:-127.0.0.1}:${FJORD_PORT:-18088}:8080"
+    volumes:
+      - fjord-data:/data
+    environment:
+      MCP_ALLOWED_HOSTS: "${MCP_ALLOWED_HOSTS:-}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_ALLOWED_URLS: "${LLM_ALLOWED_URLS:-}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=96m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health',timeout=3)"]
+      interval: 15s
+      start_period: 8s
+      start_interval: 1s
+      timeout: 5s
+      retries: 4
+volumes:
+  fjord-data:

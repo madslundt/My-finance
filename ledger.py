@@ -15,7 +15,14 @@ from statistics import median
 
 import pdfplumber
 
-from categories import DEFAULTS, get_rules, initialize, labels, matching_rule
+from categories import (
+    DEFAULTS,
+    category_styles,
+    get_rules,
+    initialize,
+    labels,
+    matching_rule,
+)
 
 RULES = {
     "Groceries": r"\b(netto\b|rema\s*1000|lidl|foetex|føtex|meny|bilka|coop|365\b|kvickly|superbrugsen|dagli.brugsen|spar\b|nemlig|7-eleven)|slagter",
@@ -178,6 +185,9 @@ def database():
         CREATE INDEX IF NOT EXISTS by_day ON expenses(day);
         """)
         initialize(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS category_styles(
+          category TEXT PRIMARY KEY REFERENCES categories(key) ON UPDATE CASCADE ON DELETE CASCADE,
+          icon TEXT NOT NULL, color TEXT NOT NULL)""")
         with db:
             yield db
     finally:
@@ -282,6 +292,7 @@ def ledger():
     with database() as db:
         db.execute("BEGIN")
         catalog = labels(db)
+        styles = category_styles(db)
         rules = get_rules(db)
         imports = [
             dict(r)
@@ -302,6 +313,7 @@ def ledger():
         "rows": rows,
         "categories": list(catalog),
         "labels": catalog,
+        "styles": styles,
         "defaults": DEFAULTS,
         "rules": rules,
     }

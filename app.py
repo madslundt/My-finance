@@ -337,6 +337,40 @@ def display_amount(cents):
     return f"{cents / 100:,.2f}".translate(str.maketrans(".,", ",.")) + " kr."
 
 
+def period_comparison_reply(facts, amounts):
+    expenses = facts["expenses"]
+
+    def cents(key):
+        tagged_value = expenses[key]
+        return amounts[tagged_value.split(" ", 1)[0][1:-1]]
+
+    has_current = facts["transaction_count"] > 0
+    has_previous = expenses["last"] is not None
+    if not has_current and not has_previous:
+        return "Ingen importerede posteringer i nogen af perioderne."
+    if not has_current:
+        return (
+            "Ingen importerede posteringer i den valgte periode. "
+            f"I forrige periode var nettoudgifterne {display_amount(cents('last'))}"
+        )
+    if not has_previous:
+        return (
+            f"Nettoudgifterne i den valgte periode var {display_amount(cents('total'))} "
+            "Ingen importerede posteringer i forrige periode."
+        )
+
+    change = cents("change_since_last")
+    difference = "Nettoudgifterne var de samme."
+    if change:
+        direction = "mere" if change > 0 else "mindre"
+        difference = f"Det er {display_amount(abs(change))} {direction} end før."
+    return (
+        f"Nettoudgifterne var {display_amount(cents('total'))} i den valgte periode "
+        f"mod {display_amount(cents('last'))} i forrige periode. {difference} "
+        "Sammenligningen gælder importerede posteringer. Perioderne kan have forskellig dækning."
+    )
+
+
 def render_reply(answer, amounts):
     # The model names the facts. Only the ledger emits currency amounts.
     if not answer or re.search(
@@ -384,19 +418,32 @@ MANDATORY FORMAT: Each monetary fact is tagged [F1], [F2], etc. When discussing 
         {"role": "system", "content": prompt + json.dumps(facts, ensure_ascii=False)},
         *[m.model_dump() for m in body.messages],
     ]
-    for _ in range(2):
+    for attempt in range(2):
         raw = conn.complete(messages)
         if "[CATEGORY_DRAFT]" in raw:
             return propose()
         answer = render_reply(raw, amounts)
         if answer:
             return {"answer": answer}
-        messages.append(
-            {
-                "role": "user",
-                "content": "Answer again using only [Fnumber] tags for money (e.g. [F1]). No currency words or literal amounts.",
-            }
-        )
+        if (
+            body.messages[-1].role == "user"
+            and body.messages[-1].content == "Hvad har ændret sig siden forrige periode?"
+        ):
+            return {"answer": period_comparison_reply(facts, amounts)}
+        if attempt == 0:
+            messages.extend(
+                [
+                    {"role": "assistant", "content": raw},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Omskriv dit svar. Erstat hvert beløb, også forskelle, med den "
+                            "tilhørende reference fra dataene. Brug kun referencen uden tal "
+                            "eller valuta ved siden af. Udelad beløb uden en reference."
+                        ),
+                    },
+                ]
+            )
     raise HTTPException(
         502,
         "Jeg kunne ikke kontrollere beløbene i svaret. Prøv at spørge om én kategori.",

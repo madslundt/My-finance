@@ -1,7 +1,8 @@
 import { daysBetween, addDays, previousLabel } from "./periods";
 import { useState } from "react";
 import { Info, Sparkles, ArrowDown, ArrowUp } from "lucide-react";
-import { money, More, palette, monthName, shortDate, Dialog } from "./shared";
+import { money, More, monthName, shortDate, Dialog } from "./shared";
+import { CategoryIcon, categoryStyle, otherGroup } from "./Category";
 
 function series(start, end, book) {
   // Keep the line flat between purchases without allocating a row per day.
@@ -270,7 +271,7 @@ function Ring({ groups, total, count }) {
               r="49"
               fill="none"
               pathLength="100"
-              stroke={g.color}
+              stroke={g.appearance.color}
               strokeWidth="20"
               strokeDasharray={
                 Math.max(
@@ -331,10 +332,10 @@ export function Overview({
   children,
 }) {
   const [detail, setDetail] = useState("");
-  const groups = Object.entries(report.categories).map(([name, data], i) => ({
+  const groups = Object.entries(report.categories).map(([name, data]) => ({
     name,
     ...data,
-    color: palette[i % palette.length],
+    appearance: categoryStyle(book, name),
   }));
   const active = groups.filter((g) => g.total !== 0);
   const shown =
@@ -345,7 +346,7 @@ export function Overview({
           {
             name: "Øvrige kategorier",
             total: active.slice(5).reduce((s, c) => s + c.total, 0),
-            color: palette[5],
+            appearance: otherGroup,
             more: true,
             positive: active
               .slice(5)
@@ -446,7 +447,7 @@ export function Overview({
                     g.more ? setDetail("categories") : openCategory(g.name)
                   }
                 >
-                  <i style={{ background: g.color }} />
+                  <CategoryIcon appearance={g.appearance} />
                   <span>{g.more ? g.name : book.labels[g.name]}</span>
                   <b>{money(g.total)}</b>
                 </button>
@@ -545,7 +546,10 @@ export function Overview({
                 className="plain"
                 onClick={() => openCategory(g.name)}
               >
-                <span>{g.more ? g.name : book.labels[g.name]}</span>
+                <span className="matrixCategory">
+                  <CategoryIcon appearance={g.appearance} />
+                  {book.labels[g.name]}
+                </span>
                 {["total", "last", "average", "median"].map((k) => (
                   <span key={k}>{money(g[k])}</span>
                 ))}

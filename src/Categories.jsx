@@ -7,7 +7,15 @@ import {
   ListFilter,
   ArrowRight,
 } from "lucide-react";
-import { api, CategoryIcon, Dialog, shortDate, money } from "./shared";
+import { api, Dialog, shortDate, money } from "./shared";
+import {
+  CategoryBadge,
+  CategoryIcon,
+  CategoryPicker,
+  StylePicker,
+  categoryStyle,
+  suggestStyle,
+} from "./Category";
 
 const kinds = {
   contains: "indeholder",
@@ -101,7 +109,12 @@ export function Categories({ book, open, ask, showExcluded, excludedCount }) {
                 <div>
                   <b>{describe(r)}</b>
                   <small>
-                    → {r.exclude ? "Udelad fra udgifter" : labels[r.category]}
+                    →{" "}
+                    {r.exclude ? (
+                      "Udelad fra udgifter"
+                    ) : (
+                      <CategoryBadge book={book} name={r.category} />
+                    )}
                   </small>
                 </div>
                 <RuleActions
@@ -179,7 +192,7 @@ export function Categories({ book, open, ask, showExcluded, excludedCount }) {
           )
           .map((key) => (
             <div className="manageRow" key={key}>
-              <CategoryIcon name={key} />
+              <CategoryIcon appearance={categoryStyle(book, key)} />
               <div>
                 <b>{labels[key]}</b>
                 <small>
@@ -223,7 +236,7 @@ export function Categories({ book, open, ask, showExcluded, excludedCount }) {
 function title(plan) {
   switch (plan.action) {
     case "category":
-      return plan.category ? "Omdøb kategori" : "Ny kategori";
+      return plan.category ? "Redigér kategori" : "Ny kategori";
     case "delete_category":
       return "Slet kategori";
     case "delete_rule":
@@ -239,6 +252,8 @@ export function describePlan(p, book) {
   const old = book.rules.find((r) => r.id === p.rule_id);
   switch (p.action) {
     case "category":
+      if (p.category && p.name === label)
+        return "Opdatér udseendet af “" + label + "”";
       return p.category
         ? "Omdøb “" + label + "” til “" + p.name + "”"
         : "Opret kategorien “" + p.name + "”";
@@ -273,9 +288,17 @@ export function describePlan(p, book) {
 function Impact({ summary, plan, book }) {
   const [limit, setLimit] = useState(40);
   const { rows, before, after, affected_rules, matches } = summary;
+  const target =
+    plan.action === "delete_category" ? plan.replacement : plan.category;
+  const appearance =
+    plan.style ??
+    (target && !plan.exclude ? categoryStyle(book, target) : null);
   return (
     <div className="impact">
-      <p>{describePlan(plan, book)}</p>
+      <p className="planDescription">
+        {appearance && <CategoryIcon appearance={appearance} />}
+        {describePlan(plan, book)}
+      </p>
       {(plan.exclude || rows.some((r) => r.exclude)) && (
         <p>
           Udeladte posteringer beholder deres kategori og tæller ikke med i
@@ -309,9 +332,22 @@ function Impact({ summary, plan, book }) {
                     {shortDate(r.day)}
                     {r.excluded ? " · Udeladt" : ""}
                   </small>
-                  <small>
-                    {before[r.category]} →{" "}
-                    {r.exclude ? "Udelad fra udgifter" : after[r.target]}
+                  <small className="categoryMove">
+                    <CategoryBadge book={book} name={r.category}>
+                      {before[r.category]}
+                    </CategoryBadge>
+                    →
+                    {r.exclude ? (
+                      "Udelad fra udgifter"
+                    ) : (
+                      <CategoryBadge
+                        book={book}
+                        name={r.target}
+                        appearance={plan.style}
+                      >
+                        {after[r.target]}
+                      </CategoryBadge>
+                    )}
                   </small>
                 </span>
                 <b>{money(r.cents, true)}</b>
@@ -340,7 +376,6 @@ export function ManageDialog({ initial, book, close, complete }) {
     ...initial,
     replacement: initial.replacement || "Uncategorised",
   });
-  const createValue = "+".repeat(61);
   const [create, setCreate] = useState(!!initial.name);
   const [preview, setPreview] = useState();
   const [error, setError] = useState("");
@@ -350,17 +385,20 @@ export function ManageDialog({ initial, book, close, complete }) {
     setError("");
   };
   const old = book.rules.find((r) => r.id === plan.rule_id);
-  const options = book.categories.map((k) => (
-    <option key={k} value={k}>
-      {book.labels[k]}
-    </option>
-  ));
   const rule = plan.action === "rule";
+  const editingCategory = plan.action === "category" || (rule && create);
+  const style = editingCategory
+    ? (plan.style ??
+      (plan.category
+        ? categoryStyle(book, plan.category)
+        : suggestStyle(book, plan.name)))
+    : null;
+  const change = { ...plan, style };
   const applyAll = plan.action === "apply_all";
   const invalid =
     (rule &&
       (!plan.pattern.trim() || (!plan.exclude && !create && !plan.category))) ||
-    ((plan.action === "category" || (rule && create)) && !plan.name.trim()) ||
+    (editingCategory && !plan.name.trim()) ||
     (plan.rule_id && !old);
   async function submit() {
     if (busy) return;
@@ -369,11 +407,11 @@ export function ManageDialog({ initial, book, close, complete }) {
     try {
       if (preview) {
         const result = await api("categories/confirm", {
-          plan,
+          plan: change,
           token: preview.token,
         });
-        await complete(result.count, plan);
-      } else setPreview(await api("categories/preview", plan));
+        await complete(result.count, change);
+      } else setPreview(await api("categories/preview", change));
     } catch (e) {
       setError(e.message);
       setPreview(null);
@@ -391,11 +429,15 @@ export function ManageDialog({ initial, book, close, complete }) {
         <div className="oldRule">
           <small>Nuværende regel</small>
           {describe(old)} →{" "}
-          {old.exclude ? "Udelad fra udgifter" : book.labels[old.category]}
+          {old.exclude ? (
+            "Udelad fra udgifter"
+          ) : (
+            <CategoryBadge book={book} name={old.category} />
+          )}
         </div>
       )}
       {preview ? (
-        <Impact summary={preview} plan={plan} book={book} />
+        <Impact summary={preview} plan={change} book={book} />
       ) : (
         <>
           {rule && (
@@ -430,6 +472,7 @@ export function ManageDialog({ initial, book, close, complete }) {
                     setCreate(false);
                     patch({
                       exclude: e.target.value === "exclude",
+                      style: null,
                       category: "",
                       name: "",
                     });
@@ -445,44 +488,47 @@ export function ManageDialog({ initial, book, close, complete }) {
                   kategori.
                 </small>
               ) : (
-                <label>
+                <div className="categoryField">
                   Kategori
-                  <select
-                    value={create ? createValue : plan.category}
-                    onChange={(e) => {
-                      setCreate(e.target.value === createValue);
-                      patch({
-                        category:
-                          e.target.value === createValue ? "" : e.target.value,
-                        name: "",
-                      });
+                  <CategoryPicker
+                    book={book}
+                    value={plan.category}
+                    creating={create}
+                    onChange={(category) => {
+                      setCreate(false);
+                      patch({ category, name: "", style: null });
                     }}
-                  >
-                    {!create && !plan.category && (
-                      <option value="" disabled>
-                        Vælg kategori
-                      </option>
-                    )}
-                    {options}
-                    <option value={createValue}>+ Opret ny kategori</option>
-                  </select>
-                </label>
+                    onCreate={(name) => {
+                      setCreate(true);
+                      patch({ category: "", name, style: null });
+                    }}
+                  />
+                </div>
               )}
             </>
           )}
           {plan.action === "category" && plan.category && (
             <p>Nuværende navn · {book.labels[plan.category]}</p>
           )}
-          {(plan.action === "category" || (rule && create)) && (
-            <label>
-              Kategorinavn
-              <input
-                value={plan.name}
-                maxLength={60}
-                placeholder="Fx Kæledyr"
-                onChange={(e) => patch({ name: e.target.value })}
+          {editingCategory && (
+            <>
+              <label>
+                Kategorinavn
+                <span className="categoryName">
+                  <CategoryIcon appearance={style} />
+                  <input
+                    value={plan.name}
+                    maxLength={60}
+                    placeholder="Fx Kæledyr"
+                    onChange={(e) => patch({ name: e.target.value })}
+                  />
+                </span>
+              </label>
+              <StylePicker
+                value={style}
+                onChange={(style) => patch({ style })}
               />
-            </label>
+            </>
           )}
           {plan.action === "delete_category" && (
             <>
@@ -490,15 +536,16 @@ export function ManageDialog({ initial, book, close, complete }) {
                 Når I sletter “{book.labels[plan.category]}”, flyttes alle
                 tilhørende posteringer og regler.
               </p>
-              <label>
+              <div className="categoryField">
                 Flyt til
-                <select
+                <CategoryPicker
+                  book={book}
+                  label="Flyt til"
                   value={plan.replacement}
-                  onChange={(e) => patch({ replacement: e.target.value })}
-                >
-                  {options.filter((o) => o.key !== plan.category)}
-                </select>
-              </label>
+                  omit={plan.category}
+                  onChange={(replacement) => patch({ replacement })}
+                />
+              </div>
             </>
           )}
           {plan.action === "delete_rule" && (

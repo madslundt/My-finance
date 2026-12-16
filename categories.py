@@ -123,11 +123,27 @@ def remember_exact(db, merchant, category):
     )
 
 
+def category_styles(db):
+    return {
+        key: {"icon": icon, "color": color}
+        for key, icon, color in db.execute(
+            "SELECT category,icon,color FROM category_styles"
+        )
+    }
+
+
+class CategoryStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    icon: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9]{0,31}$")
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+
+
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["category", "delete_category", "rule", "delete_rule", "apply_all"]
     category: str = Field("", max_length=60)
     name: str = Field("", max_length=60)
+    style: CategoryStyle | None = None
     replacement: str = Field("", max_length=60)
     exclude: bool = False
     rule_id: int = Field(0, ge=0)
@@ -172,13 +188,19 @@ def edit_catalog(db, plan, catalog):
         db.execute("DELETE FROM categories WHERE key=?", (key,))
         return plan.replacement
     validate_name(plan.name, catalog, key)
+    target = key if key in DEFAULTS else plan.name
     if not key:
         db.execute("INSERT INTO categories VALUES(?,?)", (plan.name, plan.name))
-        return plan.name
-    target = key if key in DEFAULTS else plan.name
-    db.execute(
-        "UPDATE categories SET key=?, label=? WHERE key=?", (target, plan.name, key)
-    )
+    elif plan.name != catalog[key]:
+        db.execute(
+            "UPDATE categories SET key=?, label=? WHERE key=?", (target, plan.name, key)
+        )
+    if plan.style:
+        db.execute(
+            """INSERT INTO category_styles(category,icon,color) VALUES(?,?,?)
+               ON CONFLICT(category) DO UPDATE SET icon=excluded.icon,color=excluded.color""",
+            (target, plan.style.icon, plan.style.color),
+        )
     return target
 
 
@@ -207,7 +229,7 @@ def edit_rule(db, plan, catalog, rules):
     elif plan.name:
         if plan.category:
             raise ValueError("Vælg enten en eksisterende eller en ny kategori.")
-        edit_catalog(db, Plan(action="category", name=plan.name), catalog)
+        edit_catalog(db, plan, catalog)
     elif plan.category not in catalog:
         raise ValueError("Vælg en kategori.")
     params = (
@@ -234,13 +256,16 @@ def execute_plan(db, plan, token=None):
     """Simulate in one SQLite transaction. Only a matching confirmation may commit."""
     db.execute("BEGIN IMMEDIATE")
     before = labels(db)
+    styles = category_styles(db)
     rules = get_rules(db)
     changes = []
     matches = 0
     affected_rules = 0
     if plan.action in ("category", "delete_category"):
         dest = edit_catalog(db, plan, before)
-        if plan.category:
+        if plan.category and (
+            plan.action == "delete_category" or plan.name != before[plan.category]
+        ):
             affected_rules = sum(r["category"] == plan.category for r in rules)
             for row in db.execute(
                 "SELECT id,day,merchant,category,excluded,cents FROM expenses WHERE category=? ORDER BY day DESC,id DESC",
@@ -273,7 +298,7 @@ def execute_plan(db, plan, token=None):
                 changes.append(dict(row, target=winner["category"]))
     after = labels(db)
     signature = json.dumps(
-        [plan.model_dump(), before, rules, changes, matches], sort_keys=True
+        [plan.model_dump(), before, styles, rules, changes, matches], sort_keys=True
     )
     expected = hashlib.sha256(signature.encode()).hexdigest()
     if token is None:

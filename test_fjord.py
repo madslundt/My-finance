@@ -143,6 +143,52 @@ def test_currency_references():
         assert render_reply(unsafe, amounts) is None
 
 
+@pytest.mark.parametrize(
+    ("current", "previous", "expected"),
+    [
+        (True, True, ("1.200,00 kr.", "2.000,00 kr.", "800,00 kr. mindre")),
+        (True, False, ("1.200,00 kr.", "Ingen importerede posteringer i forrige periode")),
+        (False, True, ("Ingen importerede posteringer i den valgte periode", "2.000,00 kr.")),
+        (False, False, ("Ingen importerede posteringer i nogen af perioderne",)),
+    ],
+)
+def test_chat_period_comparison_with_invalid_model_amount(
+    client, monkeypatch, current, previous, expected
+):
+    settings = {"base_url": "https://model.example/v1", "model": "automation-moe"}
+    monkeypatch.setenv("LLM_BASE_URL", settings["base_url"])
+    monkeypatch.setenv("LLM_MODEL", settings["model"])
+    if current:
+        ledger.ingest(csv("01.12.2026;Netto;-1.200,00;Udført"), save=True)
+    if previous:
+        ledger.ingest(csv("01.11.2026;Netto;-2.000,00;Udført"), save=True)
+
+    calls = []
+
+    def complete(connection, messages):
+        calls.append(connection.model)
+        return "I brugte [F1]. Forskellen var 9999."
+
+    monkeypatch.setattr("model_config.Connection.complete", complete)
+    response = client.post(
+        "/api/chat",
+        json={
+            **settings,
+            "start": "2026-12-01",
+            "end": "2026-12-31",
+            "previous_start": "2026-11-01",
+            "messages": [
+                {"role": "user", "content": "Hvad har ændret sig siden forrige periode?"}
+            ] * (2 if current and previous else 1),
+        },
+    )
+    assert response.status_code == 200
+    answer = response.json()["answer"]
+    assert all(text in answer for text in expected)
+    assert "9999" not in answer
+    assert calls == ["automation-moe"]
+
+
 def test_batch_preview_and_commit(client, monkeypatch):
     c = client
 

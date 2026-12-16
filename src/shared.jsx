@@ -1,74 +1,6 @@
-import { useEffect, useRef } from "react";
-import {
-  X,
-  ArrowRight,
-  House,
-  ShoppingCart,
-  Utensils,
-  Car,
-  HeartPulse,
-  ShoppingBag,
-  Ticket,
-  Users,
-  Building2,
-  Package,
-  Phone,
-  Wifi,
-  Gift,
-  Baby,
-  Shield,
-  GraduationCap,
-  Receipt,
-} from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { X, ArrowRight } from "lucide-react";
 
-const icons = {
-  Groceries: ShoppingCart,
-  "Dining & takeaway": Utensils,
-  Transport: Car,
-  "Home & utilities": House,
-  Housing: House,
-  Shopping: ShoppingBag,
-  "Health & care": HeartPulse,
-  Leisure: Ticket,
-  "Kids & toys": Baby,
-  "Municipal fees": Building2,
-  Memberships: Users,
-  Subscriptions: Wifi,
-  "Phone & internet": Phone,
-  Insurance: Shield,
-  Education: GraduationCap,
-  Gifts: Gift,
-  Uncategorised: Receipt,
-};
-export function CategoryIcon({ name }) {
-  const Icon = Object.hasOwn(icons, name) ? icons[name] : Package;
-  return (
-    <span className="rowIcon">
-      <Icon size={17} />
-    </span>
-  );
-}
-export const palette = [
-  "#165fea",
-  "#85a8ff",
-  "#7dd0bf",
-  "#ffa875",
-  "#ffaabd",
-  "#edba43",
-  "#ada2df",
-  "#65b2d8",
-  "#df987a",
-  "#93c778",
-  "#bf8ebe",
-  "#99a6ba",
-  "#d48994",
-  "#5eafab",
-  "#c7b690",
-  "#8084d2",
-  "#e1b284",
-  "#7ac1a5",
-  "#8294b7",
-];
 export function money(value, exact = false) {
   if (value == null) return "—";
   return (
@@ -129,7 +61,8 @@ export function More({ onClick }) {
 }
 export function Dialog({ title, close, children, variant = "" }) {
   const ref = useRef(null);
-  useEffect(() => {
+  // Close before React removes the dialog so the browser restores trigger focus.
+  useLayoutEffect(() => {
     const el = ref.current;
     el.showModal();
     return () => el.close();
@@ -141,6 +74,7 @@ export function Dialog({ title, close, children, variant = "" }) {
       className={variant}
       onCancel={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         close();
       }}
       onClick={(e) => {

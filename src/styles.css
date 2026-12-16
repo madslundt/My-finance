@@ -440,11 +440,15 @@ dialog {
   font-size: clamp(13px, 0.95vw, 14px);
   text-align: left;
 }
-.legend i {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  flex: none;
+.legend .categoryIcon {
+  width: 25px;
+  color: white;
+  background: var(--category);
+  border-radius: 7px;
+}
+.legend .categoryIcon svg {
+  width: 16px;
+  stroke-width: 2;
 }
 .legend b {
   margin-left: auto;
@@ -515,22 +519,6 @@ dialog {
   overflow: hidden;
   text-overflow: ellipsis;
   padding-right: 8px;
-}
-.rowIcon {
-  box-sizing: border-box;
-  width: 38px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: #f0ebe6;
-  flex: none;
-}
-.tag {
-  border-radius: 99px;
-  font-size: 12px;
-  padding: 3px 13px;
-  font-weight: 490;
 }
 .excluded {
   color: #6e6e75;
@@ -607,7 +595,9 @@ dialog.wide {
 dialog .section {
   margin-bottom: 10px;
 }
-label {
+label,
+.categoryField,
+.styleChoices legend {
   display: block;
   font-size: 14px;
   font-weight: 550;
@@ -672,19 +662,79 @@ input[type="checkbox"] {
 .matrix > div {
   font-weight: 600;
 }
-.matrix span:first-child {
+.matrix > * > span:first-child {
   text-align: left;
 }
-.chat .inside {
+.chatDock {
+  --dock-inset: clamp(12px, 2vw, 26px);
+  --dock-bottom: max(var(--dock-inset), env(safe-area-inset-bottom));
+  --launcher-size: 56px;
+  position: fixed;
+  right: max(var(--dock-inset), env(safe-area-inset-right));
+  bottom: var(--dock-bottom);
+  z-index: 20;
   display: flex;
-  height: min(75dvh, 670px);
   flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
+}
+.chatDock > * {
+  pointer-events: auto;
+}
+.chatLauncher {
+  width: var(--launcher-size);
+  height: var(--launcher-size);
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 4px 16px #21191338;
+}
+.chat.panel {
+  display: flex;
+  flex-direction: column;
+  width: min(410px, calc(100vw - 2 * var(--dock-inset)));
+  height: min(580px, calc(100dvh - var(--dock-bottom) - var(--launcher-size) - 30px));
+  padding: 14px 16px 16px;
+  background: var(--paper);
+  box-shadow: 0 16px 46px #21191326, 0 2px 8px #2119130e;
+  outline: none;
+}
+.chatBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chatBar h2 {
+  flex: 1;
+  font-size: 25px;
+}
+.chatNew {
+  gap: 5px;
+  padding-inline: 9px;
+  font-size: 13px;
+}
+.chatNew,
+.chatBar .chatMinimize {
+  background: transparent;
+  border-color: transparent;
+}
+.chatContext {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 500px) {
+  .chat.panel {
+    height: min(72dvh, calc(100dvh - var(--dock-bottom) - var(--launcher-size) - 25px));
+  }
 }
 .conversation {
   overflow: auto;
   flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  padding: 10px 4px;
+  padding: 8px 4px;
   line-height: 1.55;
 }
 .conversation > button {
@@ -714,7 +764,8 @@ input[type="checkbox"] {
   gap: 8px;
 }
 .chat form {
-  padding-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 .chat input {
   flex: 1;
@@ -923,7 +974,6 @@ input[type="checkbox"] {
   .tr > *:nth-child(2) {
     grid-row: 2;
     grid-column: 1;
-    padding-left: 40px;
   }
   .tr > *:nth-child(3) {
     grid-row: 2;
@@ -938,18 +988,11 @@ input[type="checkbox"] {
     align-self: start;
     padding-top: 3px;
   }
-  .rowIcon {
-    width: 32px;
-  }
   .thead {
     display: none;
   }
   .panel.transactions {
     padding-top: 14px;
-  }
-  .tag {
-    font-size: 11px;
-    padding: 3px 8px;
   }
   .batch {
     gap: 4px;
@@ -1201,7 +1244,7 @@ h2,
   .matrix > div {
     font-size: 11px;
   }
-  .matrix span:first-child {
+  .matrix > * > span:first-child {
     padding-right: 4px;
   }
   .idea p {
@@ -1484,9 +1527,6 @@ dialog[open] .inside > .block.dark {
 .settings p:last-child {
   margin-bottom: 0;
 }
-.chat small {
-  overflow-wrap: anywhere;
-}
 @media (max-width: 910px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
@@ -1671,7 +1711,6 @@ dialog[open] .inside > .block.dark {
 .manageIntro {
   margin-bottom: 14px;
 }
-.tag,
 .legend button span,
 .matrix span {
   overflow-wrap: anywhere;
@@ -1733,3 +1772,246 @@ dialog[open] .inside > .block.dark {
 .omittedAccess button.more,.omittedPanel button.more{color:#185bcc;font-size:14px}
 .omittedPanel{border-radius:12px;padding:16px;background:#f3f0ec;margin-top:18px}
 .omittedPanel small{margin:5px 0 10px}
+
+.categoryIcon,
+.categoryBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  color: color-mix(in srgb, var(--category) 78%, black);
+  background: color-mix(in srgb, var(--category) 13%, white);
+}
+.categoryIcon {
+  flex: none;
+  width: 36px;
+  aspect-ratio: 1;
+  border-radius: 11px;
+}
+.categoryBadge {
+  max-width: 100%;
+  border-radius: 8px;
+  padding: 4px 9px;
+  gap: 6px;
+  color: color-mix(in srgb, var(--category) 63%, black);
+  font-size: 12.5px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.categoryBadge svg {
+  stroke-width: 2;
+}
+.preview .categoryBadge {
+  margin-top: 3px;
+}
+.categoryMove,
+.matrixCategory,
+.planDescription,
+.categoryName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.categoryMove {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.matrixCategory {
+  padding-right: 6px;
+}
+.matrixCategory .categoryIcon,
+.categoryTrigger .categoryIcon {
+  width: 29px;
+  border-radius: 8px;
+}
+.matrixCategory svg,
+.categoryTrigger .categoryIcon svg {
+  width: 17px;
+}
+.categoryTrigger {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 5px 11px;
+  border-color: var(--border);
+  font-weight: 450;
+}
+.categoryTrigger > span:not(.categoryIcon) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.categoryTrigger > svg:last-child,
+.categoryOptions button > svg:last-child {
+  margin-left: auto;
+}
+.filters .categoryTrigger {
+  max-width: 27%;
+}
+.categoryField .categoryTrigger {
+  width: 100%;
+  font-size: 16px;
+  margin-top: 8px;
+}
+.categoryField .categoryTrigger > span:not(.categoryIcon) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.categoryDialog {
+  width: min(94%, 610px);
+  overscroll-behavior: contain;
+}
+.categoryDialog .inside {
+  display: flex;
+  flex-direction: column;
+  height: min(88dvh, 735px);
+  font-weight: 400;
+  font-size: 15px;
+}
+.categorySearch {
+  position: relative;
+  margin: 4px 0 12px;
+}
+.categorySearch svg {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  color: var(--muted);
+}
+.categoryDialog .categorySearch input {
+  width: 100%;
+  padding: 0 12px 0 38px;
+  font-size: 16px;
+}
+.categoryDialog .newCategory {
+  align-self: flex-start;
+  color: #185bcc;
+  min-height: 38px;
+  margin-bottom: 6px;
+}
+.categoryOptions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 4px;
+  padding: 4px;
+  margin: -4px;
+}
+.categoryOptions button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  padding: 6px 9px;
+  min-height: 50px;
+  font-weight: 490;
+  border-color: transparent;
+}
+.categoryOptions button[aria-pressed="true"] {
+  border-color: #9cacc7;
+  background: #edf3fa;
+}
+.categoryOptions .categoryIcon {
+  --category: #697381;
+}
+.categoryName {
+  margin-top: 8px;
+}
+.categoryName .categoryIcon {
+  width: 40px;
+}
+label .categoryName input:not([type="checkbox"]) {
+  margin-top: 0;
+}
+.styleChoices {
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 18px 0 0;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+.styleChoices legend {
+  margin: 0 0 7px;
+  padding: 0;
+}
+.styleChoices label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: #484958;
+}
+.styleChoices label input[type="radio"] {
+  margin: 0;
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.styleChoices label:hover {
+  background: #efebe6;
+}
+.styleChoices label:has(:focus-visible) {
+  outline: 2px solid #3068d8;
+  outline-offset: 2px;
+}
+.styleChoices label:has(:checked) {
+  border-color: var(--category, var(--ink));
+  box-shadow: inset 0 0 0 1px var(--category, var(--ink));
+  background: color-mix(in srgb, var(--category, var(--ink)) 10%, white);
+  color: color-mix(in srgb, var(--category, var(--ink)) 75%, black);
+}
+.styleChoices label span {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  color: white;
+  display: grid;
+  place-items: center;
+}
+@media (max-width: 800px) {
+  .filters .categoryTrigger {
+    max-width: none;
+  }
+}
+@media (max-width: 650px) {
+  .matrix > * {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .matrix > div > span:first-child {
+    display: none;
+  }
+  .matrixCategory {
+    grid-column: 1/-1;
+    font-size: 14px;
+    margin-bottom: 6px;
+  }
+  .matrix > div {
+    position: sticky;
+    top: 0;
+    background: var(--paper);
+  }
+  .categoryOptions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .categoryBadge {
+    font-size: 12px;
+  }
+  .filters .categoryTrigger {
+    font-size: 14px;
+    gap: 5px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 510px) {
+  .styleChoices {
+    grid-template-columns: repeat(auto-fit, minmax(37px, 1fr));
+  }
+}

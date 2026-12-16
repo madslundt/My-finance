@@ -9,27 +9,18 @@ import {
 } from "./periods";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { Sparkles, Upload, Search } from "lucide-react";
+import { Upload, Search } from "lucide-react";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/source-serif-4";
 import "./styles.css";
-import {
-  Logo,
-  More,
-  api,
-  money,
-  shortDate,
-  da,
-  CategoryIcon,
-  palette,
-  sum,
-} from "./shared";
+import { Logo, More, api, money, shortDate, da, sum } from "./shared";
+import { CategoryBadge, CategoryPicker } from "./Category";
 import { Overview } from "./Overview";
 import { Edit, ImportList, UploadDialog, Chat } from "./Actions";
+import { ChatDock } from "./ChatDock";
 
-function Transactions({ omitted, labels, rows, recent, more, edit, report }) {
+function Transactions({ omitted, book, rows, recent, more, edit }) {
   const [limit, setLimit] = useState(60);
-  const colors = Object.keys(report?.categories || {});
   return (
     <section className="panel transactions">
       <div className="section">
@@ -57,40 +48,33 @@ function Transactions({ omitted, labels, rows, recent, more, edit, report }) {
         <span>Dato</span>
         <span>Beløb</span>
       </div>
-      {rows.slice(0, recent ? 5 : limit).map((r) => {
-        const color =
-          palette[colors.indexOf(r.category) % palette.length] || "#bbbecb";
-        return (
-          <button
-            key={r.id}
-            className={"plain tr " + (r.excluded ? "excluded" : "")}
-            onClick={() => edit(r)}
-          >
-            <span>
-              <CategoryIcon name={r.category} />
-              <span className="name">
-                {r.merchant.split(",")[0].trim()}
-                {!recent && (
-                  <small>
-                    {r.account}
-                    {r.excluded ? " · Udeladt · " + da(r.excluded) : ""}
-                  </small>
-                )}
-              </span>
+      {rows.slice(0, recent ? 5 : limit).map((r) => (
+        <button
+          key={r.id}
+          className={"plain tr " + (r.excluded ? "excluded" : "")}
+          onClick={() => edit(r)}
+        >
+          <span>
+            <span className="name">
+              {r.merchant.split(",")[0].trim()}
+              {!recent && (
+                <small>
+                  {r.account}
+                  {r.excluded ? " · Udeladt · " + da(r.excluded) : ""}
+                </small>
+              )}
             </span>
-            <span>
-              <span className="tag" style={{ background: color + "36" }}>
-                {labels[r.category]}
-              </span>
-            </span>
-            <span>{shortDate(r.day)}</span>
-            <b className={r.cents < 0 ? "refund" : ""}>
-              {r.cents < 0 ? "+" : "−"}
-              {money(Math.abs(r.cents), !recent || r.cents % 100 !== 0)}
-            </b>
-          </button>
-        );
-      })}
+          </span>
+          <span>
+            <CategoryBadge book={book} name={r.category} />
+          </span>
+          <span>{shortDate(r.day)}</span>
+          <b className={r.cents < 0 ? "refund" : ""}>
+            {r.cents < 0 ? "+" : "−"}
+            {money(Math.abs(r.cents), !recent || r.cents % 100 !== 0)}
+          </b>
+        </button>
+      ))}
       {!rows.length && <p>Ingen posteringer matcher dine filtre.</p>}
       {!recent && limit < rows.length && (
         <button className="block" onClick={() => setLimit(limit + 60)}>
@@ -118,8 +102,17 @@ function App() {
     [busy, setBusy] = useState(false),
     [chatError, setChatError] = useState("");
   const [manageChat, setManageChat] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [fail, setFail] = useState("");
   const revision = useRef(0);
+  const chatRevision = useRef(0);
+  function clearChat() {
+    chatRevision.current += 1;
+    setMessages([]);
+    setDraft("");
+    setChatError("");
+    setBusy(false);
+  }
   async function refresh(
     result,
     selected = book?.period ?? calendarPeriod("month"),
@@ -139,9 +132,7 @@ function App() {
       (book.llm.base_url !== next.llm.base_url ||
         book.llm.model !== next.llm.model)
     ) {
-      setMessages([]);
-      setDraft("");
-      setChatError("");
+      clearChat();
     }
     next.period = selected;
     setBook(next);
@@ -224,17 +215,13 @@ function App() {
       setNote(e.message);
       return;
     }
-
-    setMessages([]);
-    setChatError("");
-    setDraft("");
   }
   const close = () => setDialog(null);
   const upload = () => setDialog("import");
-  function openChat(manage = false) {
+  function openChat(manage = manageChat) {
     if (!book.llm.configured) return go("Indstillinger");
     setManageChat(manage);
-    setDialog("chat");
+    setChatOpen(true);
   }
   async function savePlan(count, savedPlan) {
     const summary = describePlan(savedPlan, book);
@@ -248,7 +235,7 @@ function App() {
         ...old.slice(0, -1),
         { role: "assistant", content: text + ". " + summary },
       ]);
-      setDialog("chat");
+      close();
     } else {
       setNote(text);
       close();
@@ -257,6 +244,7 @@ function App() {
   async function send(content, manage = manageChat) {
     if (!book.llm.configured) return go("Indstillinger");
     if (busy || !content.trim()) return;
+    const request = ++chatRevision.current;
     const next = [...messages, { role: "user", content: content.trim() }];
     setMessages(next);
     setDraft("");
@@ -275,6 +263,7 @@ function App() {
             : content,
         })),
       });
+      if (request !== chatRevision.current) return;
       setMessages((old) =>
         old === next
           ? [
@@ -289,17 +278,18 @@ function App() {
           : old,
       );
     } catch (e) {
-      setChatError(e.message);
-      setDraft(content);
+      if (request === chatRevision.current) {
+        setChatError(e.message);
+        setDraft(content);
+      }
     } finally {
-      setBusy(false);
+      if (request === chatRevision.current) setBusy(false);
     }
   }
   const table = (
     <Transactions
-      {...{ rows, report }}
+      {...{ rows, book }}
       omitted={!overview && filters.status === "Udeladt"}
-      labels={book.labels}
       recent={overview}
       more={() => go("Posteringer")}
       edit={setDialog}
@@ -334,10 +324,6 @@ function App() {
             ))}
           </nav>
           <div className="actions">
-            <button aria-label="Spørg Fjord" onClick={() => openChat(organize)}>
-              <Sparkles size={18} />
-              <span>Spørg Fjord</span>
-            </button>
             <button className="dark" onClick={upload}>
               <Upload size={18} />
               Importér
@@ -378,9 +364,8 @@ function App() {
             llm={book.llm}
             saved={(llm) => {
               setBook((prev) => ({ ...prev, llm }));
-              setMessages([]);
-              setDraft("");
-              setChatError("");
+              clearChat();
+              if (!llm.configured) setChatOpen(false);
             }}
           />
         ) : overview ? (
@@ -416,18 +401,12 @@ function App() {
                   onChange={(e) => setFilter({ search: e.target.value })}
                 />
               </div>
-              <select
-                aria-label="Kategori"
+              <CategoryPicker
+                book={book}
+                all
                 value={filters.category}
-                onChange={(e) => setFilter({ category: e.target.value })}
-              >
-                <option value="">Alle kategorier</option>
-                {book.categories.map((c) => (
-                  <option key={c} value={c}>
-                    {book.labels[c]}
-                  </option>
-                ))}
-              </select>
+                onChange={(category) => setFilter({ category })}
+              />
               <select
                 aria-label="Fil"
                 value={filters.batch}
@@ -476,24 +455,25 @@ function App() {
         <ManageDialog
           initial={dialog.plan}
           book={book}
-          close={() => (dialog.chat ? setDialog("chat") : close())}
+          close={close}
           complete={savePlan}
         />
       )}
-      {dialog === "chat" && (
+      <ChatDock
+        open={chatOpen && book.llm.configured}
+        onOpen={() => openChat()}
+        onMinimize={() => setChatOpen(false)}
+        onNewChat={clearChat}
+      >
         <Chat
           {...{ manageChat, setManageChat }}
           review={(plan) => setDialog({ plan, chat: true })}
           llm={book.llm}
           periodName={periodLabel(period)}
-          {...{ messages, send, busy, draft, setDraft, close }}
+          {...{ messages, send, busy, draft, setDraft }}
           error={chatError}
-          clear={() => {
-            setMessages([]);
-            setChatError("");
-          }}
         />
-      )}
+      </ChatDock>
       {dialog?.id && <Edit entry={dialog} {...{ book, refresh, close }} />}
       {note && (
         <div className="toast" role="status">

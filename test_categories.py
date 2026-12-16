@@ -282,3 +282,38 @@ def test_outlay_migration(client, tmp_path):
     assert result["rows"][0]["category"] == "Uncategorised"
     assert result["rules"][0]["exclude"]
     assert ledger.report("2026-03")["total"] == 0
+
+
+def test_category_style_follows_rename_and_deletion(client):
+    ledger.ingest(record("Dyrlæge"), save=True)
+    style = {"icon": "PawPrint", "color": "#137e81"}
+    plan = dict(action="rule", pattern="Dyr", name="Hund", scope="all", style=style)
+    client.post("/api/categories/preview", json=plan).raise_for_status()
+    assert ledger.ledger()["styles"] == {}
+    commit(client, **plan)
+    assert client.get("/api/book").json()["styles"] == {"Hund": style}
+    commit(client, action="category", category="Hund", name="Kæledyr")
+    assert ledger.ledger()["styles"] == {"Kæledyr": style}
+    commit(client, action="delete_category", category="Kæledyr", replacement="Other")
+    assert ledger.ledger()["styles"] == {}
+    assert ledger.ledger()["rows"][0]["category"] == "Other"
+
+
+def test_restyling_does_not_move_expenses_and_invalidates_previews(client):
+    ledger.ingest(record("Netto"), save=True)
+    before = ledger.ledger()
+    plan = dict(action="category", category="Groceries", name="Dagligvarer")
+    token = client.post("/api/categories/preview", json=plan).json()["token"]
+    style = {"icon": "Coffee", "color": "#7453c8"}
+    assert not commit(client, **plan, style=style)["rows"]
+    assert ledger.ledger() == {**before, "styles": {"Groceries": style}}
+    stale = client.post(
+        "/api/categories/confirm", json={"plan": plan, "token": token}
+    )
+    assert stale.status_code == 409
+    for invalid in [{"icon": "../coffee"}, {"color": "white"}]:
+        response = client.post(
+            "/api/categories/preview",
+            json={**plan, "style": {**style, **invalid}},
+        )
+        assert response.status_code == 422

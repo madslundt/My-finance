@@ -1,4 +1,4 @@
-import { da } from "./shared";
+import { CategoryBadge, CategoryPicker } from "./Category";
 import { useState, useRef, useEffect } from "react";
 import Markdown from "react-markdown";
 import {
@@ -10,9 +10,9 @@ import {
   Trash2,
   Check,
 } from "lucide-react";
-import { api, Dialog, shortDate, money } from "./shared";
+import { da, api, Dialog, shortDate, money } from "./shared";
 
-function PreviewRows({ rows, labels }) {
+function PreviewRows({ rows, book }) {
   return (
     <div className="preview">
       {rows.map((r, i) => (
@@ -20,9 +20,10 @@ function PreviewRows({ rows, labels }) {
           <span>
             {r.merchant}
             <small>
-              {shortDate(r.day)} ·{" "}
-              {r.excluded ? da(r.excluded) : labels[r.category]}
+              {shortDate(r.day)}
+              {r.excluded && " · " + da(r.excluded)}
             </small>
+            <CategoryBadge book={book} name={r.category} />
           </span>
           <b>{money(r.cents, true)}</b>
         </div>
@@ -31,7 +32,7 @@ function PreviewRows({ rows, labels }) {
   );
 }
 
-function InvoicePreview({ preview, labels }) {
+function InvoicePreview({ preview, book }) {
   const failures = preview.files.filter((f) => f.error);
   const ready = preview.files.filter((f) => f.added);
   return (
@@ -69,7 +70,7 @@ function InvoicePreview({ preview, labels }) {
                 {heading}
                 <b>{money(f.total, true)}</b>
               </summary>
-              <PreviewRows labels={labels} rows={f.rows} />
+              <PreviewRows book={book} rows={f.rows} />
             </details>
           ) : (
             <div key={i}>{heading}</div>
@@ -247,7 +248,7 @@ export function UploadDialog({ book, close, refresh }) {
       ) : (
         <>
           {preview.files ? (
-            <InvoicePreview labels={book.labels} preview={preview} />
+            <InvoicePreview book={book} preview={preview} />
           ) : (
             <>
               {" "}
@@ -274,7 +275,7 @@ export function UploadDialog({ book, close, refresh }) {
                 ))}
               </div>
               {preview.added > 0 && (
-                <PreviewRows labels={book.labels} rows={preview.rows} />
+                <PreviewRows book={book} rows={preview.rows} />
               )}
             </>
           )}
@@ -409,16 +410,10 @@ export function Edit({ entry, book, close, refresh }) {
       <h2>
         {money(entry.cents, true)} {entry.cents < 0 ? "tilbagebetalt" : ""}
       </h2>
-      <label>
+      <div className="categoryField">
         Kategori
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          {book.categories.map((v) => (
-            <option key={v} value={v}>
-              {book.labels[v]}
-            </option>
-          ))}
-        </select>
-      </label>
+        <CategoryPicker book={book} value={category} onChange={setCategory} />
+      </div>
       <label className="check">
         <input
           type="checkbox"
@@ -454,32 +449,23 @@ export function Chat({
   review,
   llm,
   periodName,
-  close,
   messages,
   send,
   busy,
   error,
   draft,
   setDraft,
-  clear,
 }) {
-  const end = useRef(null);
+  const conversation = useRef(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    const scroll = conversation.current;
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
   }, [busy, messages, error]);
   return (
-    <Dialog title="Spørg Fjord" variant="chat" close={close}>
-      <div className="section">
-        <small>
-          {manageChat ? "Alle datoer" : periodName} · {llm.model} ·{" "}
-          {llm.base_url}
-        </small>
-        {messages.length > 0 && (
-          <button className="plain" disabled={busy} onClick={clear}>
-            Ryd samtale
-          </button>
-        )}
-      </div>
+    <>
+      <small className="chatContext">
+        {manageChat ? "Alle datoer" : periodName} · {llm.model}
+      </small>
       <div className="chatMode">
         <button
           aria-pressed={!manageChat}
@@ -496,7 +482,7 @@ export function Chat({
           Kategorier og regler
         </button>
       </div>
-      <div className="conversation">
+      <div className="conversation" role="log" ref={conversation}>
         {manageChat && !messages.length && (
           <div className="manageIntro">
             <h3>Hvad vil I ændre?</h3>
@@ -568,7 +554,6 @@ export function Chat({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        <div ref={end} />
       </div>
       <form
         onSubmit={(e) => {
@@ -593,6 +578,6 @@ export function Chat({
           <Send size={18} />
         </button>
       </form>
-    </Dialog>
+    </>
   );
 }

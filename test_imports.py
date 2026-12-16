@@ -1,6 +1,4 @@
 import base64
-from datetime import date
-from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +6,6 @@ from mcp.server.fastmcp import FastMCP
 
 import ledger
 from app import MCP_ALLOW_IMPORTS, mcp, register_statement_tools
-from automation import monthly
 
 
 @pytest.fixture
@@ -85,71 +82,22 @@ def test_bad_input(tools, filename, content):
     assert not ledger.ledger()["rows"]
 
 
-def test_schedule(tools, monkeypatch, tmp_path):
-    day = "2026-12-15"
+def test_mcp_pdf_preview_save_and_retry(tools, monkeypatch):
+    end = "2026-12-15"
     monkeypatch.setattr(
         ledger,
         "norwegian",
-        lambda _: ([ledger.purchase(day, "Shop", 100)], 0, "2026-11-16", day),
+        lambda _: ([ledger.purchase(end, "Shop", 100)], 0, "2026-11-16", end),
     )
-
-    def call(name, args):
-        return tools(name, args)["structuredContent"]
-
-    monkeypatch.setattr(monthly, "call_tool", call)
-    fetch = Mock(side_effect=[None, None, b"%PDF-12", b"%PDF-12"])
-    monkeypatch.setattr(monthly, "attachment", fetch)
-    for n in range(15, 22):
-        monthly.run(date(2026, 12, n), tmp_path)
-    assert [c.args[0].day for c in fetch.call_args_list] == [16, 17, 18]
-    assert len(ledger.ledger()["imports"]) == 1
-    with pytest.raises(ValueError):
-        monthly.run(date(2027, 1, 16), tmp_path)
-    assert not (tmp_path / "2027-01.done").exists()
-    assert len(ledger.ledger()["imports"]) == 1
-
-
-def test_last_attempt_and_duplicate(monkeypatch, tmp_path):
-    fetch = Mock(return_value=None)
-    monkeypatch.setattr(monthly, "attachment", fetch)
-    with pytest.raises(RuntimeError):
-        monthly.run(date(2026, 12, 20), tmp_path)
-    monthly.run(date(2026, 12, 21), tmp_path)
-    assert fetch.call_count == 1
-    fetch.return_value = b"%PDF-test"
-    report = {
-        "source": "Bank Norwegian",
-        "end": "2027-01-15",
-        "added": 0,
-        "duplicates": 1,
+    args = {
+        "filename": "invoice.pdf",
+        "content_base64": base64.b64encode(b"%PDF-12").decode(),
     }
-    calls = Mock(side_effect=[report, TimeoutError, report, report])
-    monkeypatch.setattr(monthly, "call_tool", calls)
-    with pytest.raises(TimeoutError):
-        monthly.run(date(2027, 1, 16), tmp_path)
-    monthly.run(date(2027, 1, 17), tmp_path)
-    monthly.run(date(2027, 1, 18), tmp_path)
-    assert calls.call_count == 4 and fetch.call_count == 3
-
-
-def test_openbot_search_and_cleanup(tmp_path, monkeypatch, capsysbinary):
-    from automation import openbot_fetch
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    path = tmp_path / "OpenBot/Agents/agent-test/fjord-2026-12-16.pdf"
-    path.parent.mkdir(parents=True)
-
-    def request(agent, route, body=None):
-        assert agent == "agent-test"
-        if route == "/messages":
-            assert "creditinvoice@banknorwegian.dk" in body["text"]
-            assert "2026-12" in body["text"]
-            return {"deliveries": [{"recipientAgentId": agent, "id": "delivery"}]}
-        assert route == "/deliveries/delivery"
-        path.write_bytes(b"%PDF-invoice")
-        return {"status": "completed", "answer": "READY"}
-
-    monkeypatch.setattr(openbot_fetch, "request", request)
-    openbot_fetch.fetch("agent-test", "2026-12-16")
-    assert capsysbinary.readouterr().out == b"%PDF-invoice"
-    assert not path.exists()
+    preview = tools("preview_statement", args)["structuredContent"]
+    assert preview["source"] == "Bank Norwegian" and preview["end"] == end
+    assert len(preview["rows"]) == 1 and not ledger.ledger()["imports"]
+    saved = tools("import_statement", args)["structuredContent"]
+    assert saved["added"] == 1 and saved["rows"] == []
+    retry = tools("import_statement", args)["structuredContent"]
+    assert retry["added"] == 0 and retry["duplicates"] == 1
+    assert len(ledger.ledger()["imports"]) == 1

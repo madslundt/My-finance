@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api, Dialog, shortDate, money } from "./shared";
 
-function PreviewRows({ rows }) {
+function PreviewRows({ rows, labels }) {
   return (
     <div className="preview">
       {rows.map((r, i) => (
@@ -20,7 +20,8 @@ function PreviewRows({ rows }) {
           <span>
             {r.merchant}
             <small>
-              {shortDate(r.day)} · {da(r.excluded || r.category)}
+              {shortDate(r.day)} ·{" "}
+              {r.excluded ? da(r.excluded) : labels[r.category]}
             </small>
           </span>
           <b>{money(r.cents, true)}</b>
@@ -30,7 +31,7 @@ function PreviewRows({ rows }) {
   );
 }
 
-function InvoicePreview({ preview }) {
+function InvoicePreview({ preview, labels }) {
   const failures = preview.files.filter((f) => f.error);
   const ready = preview.files.filter((f) => f.added);
   return (
@@ -68,7 +69,7 @@ function InvoicePreview({ preview }) {
                 {heading}
                 <b>{money(f.total, true)}</b>
               </summary>
-              <PreviewRows rows={f.rows} />
+              <PreviewRows labels={labels} rows={f.rows} />
             </details>
           ) : (
             <div key={i}>{heading}</div>
@@ -216,7 +217,7 @@ export function UploadDialog({ book, close, refresh }) {
                   ),
                 ].map((v) => (
                   <option key={v} value={v}>
-                    {da(v)}
+                    {v}
                   </option>
                 ))}
               </datalist>
@@ -246,7 +247,7 @@ export function UploadDialog({ book, close, refresh }) {
       ) : (
         <>
           {preview.files ? (
-            <InvoicePreview preview={preview} />
+            <InvoicePreview labels={book.labels} preview={preview} />
           ) : (
             <>
               {" "}
@@ -272,7 +273,9 @@ export function UploadDialog({ book, close, refresh }) {
                   </div>
                 ))}
               </div>
-              {preview.added > 0 && <PreviewRows rows={preview.rows} />}
+              {preview.added > 0 && (
+                <PreviewRows labels={book.labels} rows={preview.rows} />
+              )}
             </>
           )}
           {preview.added ? (
@@ -381,7 +384,9 @@ export function ImportList({ book, refresh, openBatch, upload }) {
 
 export function Edit({ entry, book, close, refresh }) {
   const [category, setCategory] = useState(entry.category),
-    [exclude, setExclude] = useState(!!entry.excluded),
+    [exclude, setExclude] = useState(
+      !!entry.excluded && entry.excluded !== "Outlay",
+    ),
     [remember, setRemember] = useState(false),
     [error, setError] = useState("");
   async function submit() {
@@ -411,7 +416,7 @@ export function Edit({ entry, book, close, refresh }) {
         <select value={category} onChange={(e) => setCategory(e.target.value)}>
           {book.categories.map((v) => (
             <option key={v} value={v}>
-              {da(v)}
+              {book.labels[v]}
             </option>
           ))}
         </select>
@@ -428,10 +433,16 @@ export function Edit({ entry, book, close, refresh }) {
       <label className="check">
         <input
           type="checkbox"
-          checked={exclude}
+          checked={exclude || category === "Udlæg"}
+          disabled={category === "Udlæg"}
           onChange={(e) => setExclude(e.target.checked)}
         />
-        Udelad fra udgifter {entry.excluded ? " · " + da(entry.excluded) : ""}
+        {category === "Udlæg"
+          ? "Udlæg tæller ikke med i udgifterne"
+          : "Udelad fra udgifter" +
+            (entry.excluded && entry.excluded !== "Outlay"
+              ? " · " + da(entry.excluded)
+              : "")}
       </label>
       <button className="dark block" onClick={submit}>
         Gem ændringer
@@ -442,6 +453,9 @@ export function Edit({ entry, book, close, refresh }) {
 }
 
 export function Chat({
+  manageChat,
+  setManageChat,
+  review,
   llm,
   periodName,
   close,
@@ -461,7 +475,8 @@ export function Chat({
     <Dialog title="Spørg Fjord" variant="chat" close={close}>
       <div className="section">
         <small>
-          {periodName} · {llm.model} · {llm.base_url}
+          {manageChat ? "Alle datoer" : periodName} · {llm.model} ·{" "}
+          {llm.base_url}
         </small>
         {messages.length > 0 && (
           <button className="plain" disabled={busy} onClick={clear}>
@@ -469,8 +484,43 @@ export function Chat({
           </button>
         )}
       </div>
+      <div className="chatMode">
+        <button
+          aria-pressed={!manageChat}
+          disabled={busy}
+          onClick={() => setManageChat(false)}
+        >
+          Udgifter
+        </button>
+        <button
+          aria-pressed={manageChat}
+          disabled={busy}
+          onClick={() => setManageChat(true)}
+        >
+          Kategorier og regler
+        </button>
+      </div>
       <div className="conversation">
-        {!messages.length && (
+        {manageChat && !messages.length && (
+          <div className="manageIntro">
+            <h3>Hvad vil I ændre?</h3>
+            <p>
+              Beskriv en kategori eller regel. I kan rette forslaget og se de
+              berørte posteringer, før I bekræfter. Regler gælder på tværs af
+              perioder. Fjord sender kategorinavne og egne regler til modellen.
+            </p>
+            <button
+              onClick={() =>
+                setDraft(
+                  "Opret en regel, så beskrivelser med Dyrlæge får den nye kategori Kæledyr. Medtag også tidligere køb.",
+                )
+              }
+            >
+              Indsæt et eksempel
+            </button>
+          </div>
+        )}
+        {!messages.length && !manageChat && (
           <>
             <Sparkles size={30} />
             <h3>Hvad vil I gerne undersøge?</h3>
@@ -499,11 +549,26 @@ export function Chat({
             >
               {m.content}
             </Markdown>
+            {m.proposal && (
+              <div className="proposal">
+                <b>{m.summary}</b>
+                {i === messages.length - 1 && (
+                  <button
+                    className="dark block"
+                    disabled={busy}
+                    onClick={() => review(m.proposal)}
+                  >
+                    Gennemgå forslag
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
         {busy && (
           <p className="thinking">
-            <LoaderCircle size={18} /> Gennemgår jeres udgifter…
+            <LoaderCircle size={18} />{" "}
+            {manageChat ? "Forbereder forslag…" : "Gennemgår jeres udgifter…"}
           </p>
         )}
         {error && <p role="alert">{error}</p>}
@@ -516,7 +581,9 @@ export function Chat({
         }}
       >
         <input
-          placeholder="Spørg om jeres udgifter…"
+          placeholder={
+            manageChat ? "Beskriv ændringen…" : "Spørg om jeres udgifter…"
+          }
           aria-label="Besked"
           value={draft}
           maxLength={2000}

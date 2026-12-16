@@ -1,0 +1,236 @@
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+import ledger
+from app import app
+from categories import DEFAULTS
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    return TestClient(app)
+
+
+def record(text, day="01.03.2026"):
+    return f"Dato;Tekst;Beløb\n{day};{text};-27,50".encode()
+
+
+def commit(client, **plan):
+    preview = client.post("/api/categories/preview", json=plan)
+    assert preview.status_code == 200, preview.text
+    report = preview.json()
+    result = client.post(
+        "/api/categories/confirm", json={"plan": plan, "token": report["token"]}
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["count"] == len(report["rows"])
+    return report
+
+
+def test_legacy_migration(client, tmp_path):
+    with sqlite3.connect(tmp_path / "fjord.sqlite") as db:
+        db.execute("CREATE TABLE rules(merchant TEXT PRIMARY KEY,category TEXT)")
+        db.execute("INSERT INTO rules VALUES('ølbutik','Groceries')")
+    assert ledger.ingest(record("ØLBUTIK"))["rows"][0]["category"] == "Groceries"
+    assert ledger.ledger()["rules"][0]["kind"] == "exact"
+    assert len(ledger.ledger()["rules"]) == 1
+
+
+def test_preview_is_read_only_and_confirmation_expires(client):
+    ledger.ingest(record("Kiosk"), save=True)
+    plan = {"action": "rule", "name": "Snacks", "pattern": "kiosk", "scope": "all"}
+    before = ledger.ledger()
+    response = client.post("/api/categories/preview", json=plan).json()
+    assert len(response["rows"]) == 1
+    assert ledger.ledger() == before
+    ledger.ingest(record("Kiosk", "02.03.2026"), save=True)
+    stale = client.post(
+        "/api/categories/confirm", json={"plan": plan, "token": response["token"]}
+    )
+    assert stale.status_code == 409
+    assert "Snacks" not in ledger.ledger()["categories"]
+    assert not ledger.ledger()["rules"]
+    assert len(commit(client, **plan)["rows"]) == 2
+
+
+def test_priority_scopes_and_imports(client):
+    for text in ("Dyrlæge", "Dyrlæge Vest", "Netto Dyrlæge", "Til konto Dyrlæge"):
+        ledger.ingest(record(text), save=True)
+    before = ledger.ledger()
+    assert not commit(client, action="rule", pattern="DYRLÆGE", name="Kæledyr")["rows"]
+    assert ledger.ledger()["rows"] == before["rows"]
+    assert ledger.ingest(record("Dyrlæge Øst"))["rows"][0]["category"] == "Kæledyr"
+    commit(client, action="rule", kind="suffix", pattern="læge vest", category="Travel")
+    commit(
+        client, action="rule", kind="prefix", pattern="Dyrlæge V", category="Leisure"
+    )
+    commit(
+        client,
+        action="rule",
+        kind="exact",
+        pattern="Dyrlæge Vest",
+        category="Health & care",
+    )
+    assert (
+        ledger.ingest(record("DYRLÆGE VEST", "03.03.2026"))["rows"][0]["category"]
+        == "Health & care"
+    )
+    commit(client, action="apply_all", scope="uncategorized")
+    data = ledger.ledger()
+    cats = {r["merchant"]: r["category"] for r in data["rows"]}
+    assert cats["Dyrlæge Vest"] == "Health & care"
+    assert cats["Dyrlæge"] == "Kæledyr"
+    assert cats["Netto Dyrlæge"] == "Groceries"
+    assert len(commit(client, action="apply_all", scope="all")["rows"]) == 1
+    assert ledger.report("2026-03")["total"] == 8250
+    assert [r["excluded"] for r in ledger.ledger()["rows"]] == [
+        r["excluded"] for r in before["rows"]
+    ]
+
+
+def test_catalog_edits_and_reassignment(client):
+    ledger.ingest(record("Shop"), save=True)
+    commit(client, action="category", name="Cykel")
+    commit(client, action="rule", pattern="Shop", category="Cykel", scope="all")
+    commit(client, action="category", category="Cykel", name="Cykler")
+    assert ledger.ledger()["rules"][0]["category"] == "Cykler"
+    assert ledger.ledger()["rows"][0]["category"] == "Cykler"
+    commit(client, action="category", category="Transport", name="På farten")
+    assert ledger.report("2026-03")["category_labels"]["Transport"] == "På farten"
+    commit(client, action="delete_category", category="Cykler", replacement="Transport")
+    assert ledger.ledger()["rules"][0]["category"] == "Transport"
+    assert ledger.ledger()["rows"][0]["category"] == "Transport"
+    assert "Cykler" not in ledger.ledger()["categories"]
+    commit(
+        client, action="rule", rule_id=1, pattern="Shop", category="Other", scope="all"
+    )
+    commit(client, action="delete_rule", rule_id=1)
+    assert ledger.ledger()["rows"][0]["category"] == "Other"
+    assert not ledger.ledger()["rules"]
+
+
+def test_validation_and_existing_edit(client):
+    ledger.ingest(record("Cafe"), save=True)
+    assert client.patch(
+        "/api/expense/1",
+        json={"category": "Travel", "exclude": False, "remember": True},
+    ).is_success
+    assert ledger.ledger()["rules"][0]["pattern"] == "Cafe"
+    for plan in [
+        {"action": "rule", "kind": "exact", "pattern": "cAFe", "category": "Other"},
+        {"action": "rule", "kind": "contains", "pattern": "  ", "category": "Other"},
+        {"action": "category", "name": "dagligvarer"},
+        {"action": "category", "name": "  "},
+        {"action": "delete_category", "category": "Groceries", "replacement": "Other"},
+        {"action": "apply_all", "scope": "future"},
+    ]:
+        assert client.post("/api/categories/preview", json=plan).status_code == 422
+    assert ledger.ledger()["labels"] == DEFAULTS
+
+
+@pytest.mark.parametrize("manage", [True, False])
+def test_chat_drafts_never_write(client, monkeypatch, manage):
+    monkeypatch.setenv("LLM_BASE_URL", "http://model.example/v1")
+    monkeypatch.setenv("LLM_MODEL", "test")
+
+    def reply(self, messages):
+        if not messages[0]["content"].startswith("You draft"):
+            return "[CATEGORY_DRAFT]"
+        return json.dumps(
+            {
+                "action": "rule",
+                "category": "Dagligvarer",
+                "pattern": "Kiosk",
+                "scope": "all",
+            }
+        )
+
+    monkeypatch.setattr("model_config.Connection.complete", reply)
+    ledger.ingest(record("Kiosk"), save=True)
+    body = {
+        "manage": manage,
+        "base_url": "http://model.example/v1",
+        "model": "test",
+        "start": "2026-03-01",
+        "end": "2026-03-31",
+        "previous_start": "2026-02-01",
+        "messages": [
+            {
+                "role": "user",
+                "content": "Kategorisér Kiosk som dagligvarer, også tidligere køb.",
+            }
+        ],
+    }
+    plan = client.post("/api/chat", json=body).json()["proposal"]
+    assert plan["category"] == "Groceries"
+    assert not ledger.ledger()["rules"]
+    assert ledger.ledger()["rows"][0]["category"] == "Uncategorised"
+    commit(client, **plan)
+    assert ledger.ledger()["rows"][0]["category"] == "Groceries"
+    monkeypatch.setattr(
+        "model_config.Connection.complete", lambda *_: '{"action":"delete_everything"}'
+    )
+    assert (
+        "proposal" not in client.post("/api/chat", json={**body, "manage": True}).json()
+    )
+    assert len(ledger.ledger()["rules"]) == 1
+
+
+def test_outlays_do_not_count_in_costs(client):
+    from app import context, find_expenses, spending_months
+
+    ledger.ingest(record("Firma"), save=True)
+    ledger.ingest(record("Netto"), save=True)
+    ledger.ingest(record("Firma", "01.02.2026"), save=True)
+    commit(client, action="rule", pattern="Firma", category="Udlæg", scope="all")
+    feb = ledger.report("2026-02")
+    mar = ledger.report("2026-03")
+    assert feb["total"] == 0 and mar["last"] is None
+    assert mar["total"] == mar["average"] == mar["median"] == 2750
+    assert "Udlæg" not in mar["categories"]
+    assert spending_months() == {"2026-03": 2750}
+    assert find_expenses("2026-03")["count"] == 1
+    assert find_expenses("2026-03", category="Udlæg")["count"] == 0
+    facts, _ = context("2026-03-01", "2026-03-31", "2026-02-01")
+    assert "Firma" not in str(facts["merchants"])
+    future = record("Firma", "01.04.2026")
+    assert ledger.ingest(future)["rows"][0]["excluded"] == "Outlay"
+    saved = ledger.ingest(future, save=True)
+    assert saved["total"] == 0 and saved["excluded"] == 1
+    book = ledger.ledger()
+    assert book["imports"][0]["excluded"] == 1 and book["imports"][0]["total"] == 0
+    assert client.patch(
+        "/api/expense/1", json={"category": "Travel", "exclude": False}
+    ).is_success
+    assert ledger.report("2026-03")["total"] == 5500
+    assert client.patch(
+        "/api/expense/1", json={"category": "Udlæg", "exclude": False}
+    ).is_success
+    assert ledger.report("2026-03")["total"] == 2750
+    assert (
+        client.post(
+            "/api/categories/preview",
+            json={"action": "category", "category": "Udlæg", "name": "Andet navn"},
+        ).status_code
+        == 422
+    )
+
+
+def test_outlay_rule_keeps_manual_exclusion(client):
+    ledger.ingest(record("Kiosk"), save=True)
+    client.patch("/api/expense/1", json={"category": "Other", "exclude": True})
+    commit(client, action="rule", pattern="Kiosk", category="Udlæg", scope="all")
+    commit(
+        client,
+        action="rule",
+        rule_id=1,
+        pattern="Kiosk",
+        category="Travel",
+        scope="all",
+    )
+    assert ledger.ledger()["rows"][0]["excluded"] == "Manual"
+    assert ledger.report("2026-03")["total"] == 0

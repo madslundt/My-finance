@@ -1553,3 +1553,178 @@ dialog[open] .inside > .block.dark {
 .copyField small {
   margin-top: 6px;
 }
+.organize {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.organize .panel {
+  padding: clamp(16px, 2vw, 28px);
+}
+.organize .section,
+.manageRow,
+.manageButtons,
+.rowTools,
+.chatMode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.organize .section {
+  flex-wrap: wrap;
+}
+.organize .section button {
+  font-size: 14px;
+  min-height: 36px;
+}
+.organize p {
+  color: #494b52;
+}
+.manageRow {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.manageRow:last-child {
+  border-bottom: 0;
+}
+.manageRow small {
+  margin-top: 3px;
+}
+.rowTools {
+  margin-left: auto;
+  gap: 0;
+}
+.rowTools .square {
+  color: #646875;
+}
+.rulePanel .more {
+  color: #185bcc;
+}
+.catalog input {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.ruleExample,
+.oldRule,
+.proposal {
+  background: #edf3ff;
+  border-radius: 12px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.ruleExample {
+  padding: 24px;
+  margin: 20px auto;
+}
+.ruleExample > svg {
+  color: #225ad6;
+}
+.ruleExample p {
+  margin: 8px 0 16px;
+}
+.ruleExample h3 {
+  margin-top: 10px;
+}
+.oldRule {
+  margin-top: 16px;
+}
+.manageDialog {
+  width: min(94%, 560px);
+  overflow-wrap: anywhere;
+}
+.manageDialog .preview {
+  max-height: 34dvh;
+}
+.manageButtons {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.manageButtons button {
+  flex-wrap: wrap;
+}
+.manageDialog .preview > div {
+  gap: 12px;
+}
+.chatMode {
+  background: #eeeae6;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 10px;
+}
+.chatMode button {
+  flex: 1 0 auto;
+  min-height: 34px;
+  background: none;
+  border: 0;
+  font-size: 13px;
+  padding: 0 6px;
+}
+.chatMode button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 1px 3px #241c141a;
+}
+.manageIntro p {
+  margin-top: 6px;
+}
+.manageIntro {
+  margin-bottom: 14px;
+}
+.tag,
+.legend button span,
+.matrix span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (min-width: 911px) and (max-width: 1120px) {
+  nav,
+  .top {
+    gap: 12px;
+  }
+  nav button.plain {
+    padding-inline: 3px;
+  }
+  .actions button {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 910px) {
+  .organize {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .organize .section h2 {
+    font-size: 21px;
+  }
+  .organize .section button {
+    padding-inline: 10px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .rowTools .square {
+    width: 32px;
+  }
+  .ruleExample {
+    padding: 16px;
+  }
+  .manageDialog .inside {
+    padding: 18px;
+  }
+  .manageButtons button {
+    font-size: 14px;
+    padding: 0 10px;
+  }
+}
+@media (max-width: 390px) {
+  nav {
+    font-size: 11px;
+  }
+  nav button.plain {
+    padding: 0;
+  }
+  .chatMode button {
+    font-size: 12px;
+  }
+}

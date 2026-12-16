@@ -1,0 +1,517 @@
+import { useState } from "react";
+import {
+  Pencil,
+  Plus,
+  Trash2,
+  Sparkles,
+  ListFilter,
+  ArrowRight,
+} from "lucide-react";
+import { api, CategoryIcon, Dialog, shortDate, money } from "./shared";
+
+const kinds = {
+  contains: "indeholder",
+  exact: "er præcis",
+  prefix: "starter med",
+  suffix: "slutter med",
+};
+const scopes = {
+  future: "Kun fremtidige importer",
+  uncategorized: "Også ukategoriserede posteringer",
+  all: "Også tidligere posteringer med match",
+};
+const describe = (r) =>
+  "Beskrivelsen " + kinds[r.kind] + " “" + r.pattern + "”";
+const isDefault = (book, key) => Object.hasOwn(book.defaults, key);
+
+function RuleActions({ item, edit, remove }) {
+  return (
+    <div className="rowTools">
+      <button
+        className="plain square"
+        title={"Redigér " + item}
+        aria-label={"Redigér " + item}
+        onClick={edit}
+      >
+        <Pencil size={17} />
+      </button>
+      {remove && (
+        <button
+          className="plain square"
+          title={"Slet " + item}
+          aria-label={"Slet " + item}
+          onClick={remove}
+        >
+          <Trash2 size={17} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function Categories({ book, open, ask }) {
+  const [query, setQuery] = useState("");
+  const { rules, categories, labels, rows } = book;
+  const example = categories.find((k) => labels[k].toLowerCase() === "kæledyr");
+  const counts = new Map();
+  for (const r of rows)
+    counts.set(r.category, (counts.get(r.category) || 0) + 1);
+  const ownFirst = [...categories].sort(
+    (a, b) =>
+      Number(isDefault(book, a)) - Number(isDefault(book, b)) ||
+      labels[a].localeCompare(labels[b], "da"),
+  );
+  return (
+    <div className="organize">
+      <section className="panel rulePanel">
+        <div className="section">
+          <h2>Automatiske regler</h2>
+          <button className="dark" onClick={() => open({ action: "rule" })}>
+            <Plus size={17} />
+            Ny regel
+          </button>
+        </div>
+        <p>
+          Vælg en tekst i posteringens beskrivelse og den kategori, Fjord skal
+          bruge ved import.
+        </p>
+        {rules.length === 0 ? (
+          <div className="ruleExample">
+            <ListFilter size={24} />
+            <h3>Eksempel på en regel</h3>
+            <p>
+              Hvis beskrivelsen indeholder <b>“Dyrlæge”</b>, får posteringen
+              kategorien <b>Kæledyr</b>.
+            </p>
+            <button
+              onClick={() =>
+                open({
+                  action: "rule",
+                  ...(example ? { category: example } : { name: "Kæledyr" }),
+                  pattern: "Dyrlæge",
+                })
+              }
+            >
+              Tilpas eksemplet <ArrowRight size={16} />
+            </button>
+          </div>
+        ) : (
+          <>
+            {rules.map((r) => (
+              <div className="manageRow" key={r.id}>
+                <div>
+                  <b>{describe(r)}</b>
+                  <small>→ {labels[r.category]}</small>
+                </div>
+                <RuleActions
+                  item={"regel for " + r.pattern}
+                  edit={() =>
+                    open({
+                      action: "rule",
+                      rule_id: r.id,
+                      category: r.category,
+                      pattern: r.pattern,
+                      kind: r.kind,
+                    })
+                  }
+                  remove={() => open({ action: "delete_rule", rule_id: r.id })}
+                />
+              </div>
+            ))}
+            <button
+              className="block"
+              onClick={() =>
+                open({ action: "apply_all", scope: "uncategorized" })
+              }
+            >
+              Anvend regler på tidligere posteringer
+            </button>
+          </>
+        )}
+        <p>
+          <small>
+            Egne regler går foran Fjords indbyggede regler. Præcise match vinder
+            først, derefter den længste tekst og til sidst den nyeste regel.
+            Store og små bogstaver behandles ens.
+          </small>
+        </p>
+        {book.llm.configured && (
+          <button className="plain more" onClick={ask}>
+            <Sparkles size={17} />
+            Lav en regel med Fjord
+          </button>
+        )}
+      </section>
+      <section className="panel catalog">
+        <div className="section">
+          <h2>Kategorier</h2>
+          <button onClick={() => open({ action: "category" })}>
+            <Plus size={17} />
+            Ny kategori
+          </button>
+        </div>
+        <p>Antal posteringer for alle datoer, også fravalgte.</p>
+        <input
+          type="search"
+          aria-label="Søg i kategorier"
+          placeholder="Søg i kategorier"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {ownFirst
+          .filter((key) =>
+            labels[key].toLowerCase().includes(query.trim().toLowerCase()),
+          )
+          .map((key) => (
+            <div className="manageRow" key={key}>
+              <CategoryIcon name={key} />
+              <div>
+                <b>{labels[key]}</b>
+                <small>
+                  {key === "Udlæg"
+                    ? "Tæller ikke med i udgifter"
+                    : isDefault(book, key)
+                      ? "Standard"
+                      : "Egen kategori"}{" "}
+                  · {counts.get(key) || 0}{" "}
+                  {counts.get(key) === 1 ? "postering" : "posteringer"}
+                </small>
+              </div>
+              {key !== "Uncategorised" && key !== "Udlæg" && (
+                <RuleActions
+                  item={labels[key]}
+                  edit={() =>
+                    open({
+                      action: "category",
+                      category: key,
+                      name: labels[key],
+                    })
+                  }
+                  remove={
+                    !isDefault(book, key)
+                      ? () =>
+                          open({
+                            action: "delete_category",
+                            category: key,
+                            replacement: "Uncategorised",
+                          })
+                      : null
+                  }
+                />
+              )}
+            </div>
+          ))}
+        {!categories.some((key) =>
+          labels[key].toLowerCase().includes(query.trim().toLowerCase()),
+        ) && <p>Ingen kategorier fundet.</p>}
+      </section>
+    </div>
+  );
+}
+
+function title(plan) {
+  switch (plan.action) {
+    case "category":
+      return plan.category ? "Omdøb kategori" : "Ny kategori";
+    case "delete_category":
+      return "Slet kategori";
+    case "delete_rule":
+      return "Slet regel";
+    case "apply_all":
+      return "Anvend alle regler";
+    case "rule":
+      return plan.rule_id ? "Redigér regel" : "Ny regel";
+  }
+}
+export function describePlan(p, book) {
+  const label = book.labels[p.category] || p.category;
+  const old = book.rules.find((r) => r.id === p.rule_id);
+  switch (p.action) {
+    case "category":
+      return p.category
+        ? "Omdøb “" + label + "” til “" + p.name + "”"
+        : "Opret kategorien “" + p.name + "”";
+    case "delete_category":
+      return (
+        "Slet “" +
+        label +
+        "” og flyt posteringer og regler til “" +
+        book.labels[p.replacement] +
+        "”"
+      );
+    case "delete_rule":
+      return "Slet reglen for “" + (old?.pattern ?? "ukendt tekst") + "”";
+    case "apply_all":
+      return (
+        "Anvend alle regler på " +
+        (p.scope === "all"
+          ? "alle tidligere match"
+          : "ukategoriserede posteringer")
+      );
+    case "rule":
+      return (
+        describe(p) +
+        " → " +
+        (p.name || label) +
+        " · " +
+        scopes[p.scope || "future"]
+      );
+  }
+}
+
+function Impact({ summary, plan, book }) {
+  const [limit, setLimit] = useState(40);
+  const { rows, before, after, affected_rules, matches } = summary;
+  return (
+    <div className="impact">
+      <p>{describePlan(plan, book)}</p>
+      {(plan.category === "Udlæg" ||
+        plan.replacement === "Udlæg" ||
+        rows.some((r) => r.target === "Udlæg")) && (
+        <p>Udlæg tæller ikke med i udgifterne.</p>
+      )}
+      {rows.some((r) => r.category === "Udlæg" && !r.excluded) && (
+        <p>
+          Posteringer flyttet fra Udlæg tæller med igen, medmindre de er
+          fravalgt særskilt.
+        </p>
+      )}
+      {plan.name && plan.action === "rule" && (
+        <p>Kategorien “{plan.name}” oprettes samtidig.</p>
+      )}
+      {plan.action === "rule" && (
+        <small>
+          Reglen passer bedst på {matches} eksisterende{" "}
+          {matches === 1 ? "postering" : "posteringer"}.
+        </small>
+      )}
+      <h3>
+        {rows.length === 1
+          ? "1 postering ændres"
+          : rows.length + " posteringer ændres"}
+      </h3>
+      {affected_rules > 0 && <p>Berørte regler · {affected_rules}</p>}
+      {rows.length > 0 && (
+        <>
+          <small>Alle datoer er med. Beløb og særskilte fravalg bevares.</small>
+          <div className="preview">
+            {rows.slice(0, limit).map((r) => (
+              <div key={r.id}>
+                <span>
+                  {r.merchant}
+                  <small>
+                    {shortDate(r.day)}
+                    {r.excluded ? " · Fravalgt" : ""}
+                  </small>
+                  <small>
+                    {before[r.category]} → {after[r.target]}
+                  </small>
+                </span>
+                <b>{money(r.cents, true)}</b>
+              </div>
+            ))}
+            {limit < rows.length && (
+              <button className="block" onClick={() => setLimit(limit + 100)}>
+                Vis flere
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ManageDialog({ initial, book, close, complete }) {
+  const [plan, setPlan] = useState({
+    category: "",
+    pattern: "",
+    name: "",
+    kind: "contains",
+    scope: "future",
+    ...initial,
+    replacement: initial.replacement || "Uncategorised",
+  });
+  const createValue = "+".repeat(61);
+  const [create, setCreate] = useState(!!initial.name);
+  const [preview, setPreview] = useState();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const patch = (values) => {
+    setPlan({ ...plan, ...values });
+    setError("");
+  };
+  const old = book.rules.find((r) => r.id === plan.rule_id);
+  const options = book.categories.map((k) => (
+    <option key={k} value={k}>
+      {book.labels[k]}
+    </option>
+  ));
+  const rule = plan.action === "rule";
+  const applyAll = plan.action === "apply_all";
+  const invalid =
+    (rule && (!plan.pattern.trim() || (!create && !plan.category))) ||
+    ((plan.action === "category" || (rule && create)) && !plan.name.trim()) ||
+    (plan.rule_id && !old);
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (preview) {
+        const result = await api("categories/confirm", {
+          plan,
+          token: preview.token,
+        });
+        await complete(result.count, plan);
+      } else setPreview(await api("categories/preview", plan));
+    } catch (e) {
+      setError(e.message);
+      setPreview(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title={preview ? "Gennemgå ændringer" : title(plan)}
+      close={() => !busy && close()}
+      variant="manageDialog"
+    >
+      {old && (
+        <div className="oldRule">
+          <small>Nuværende regel</small>
+          {describe(old)} → {book.labels[old.category]}
+        </div>
+      )}
+      {preview ? (
+        <Impact summary={preview} plan={plan} book={book} />
+      ) : (
+        <>
+          {rule && (
+            <>
+              <label>
+                Beskrivelsen
+                <select
+                  value={plan.kind}
+                  onChange={(e) => patch({ kind: e.target.value })}
+                >
+                  {Object.entries(kinds).map(([v, k]) => (
+                    <option key={v} value={v}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Søgetekst
+                <input
+                  maxLength={500}
+                  placeholder="Fx Dyrlæge"
+                  value={plan.pattern}
+                  onChange={(e) => patch({ pattern: e.target.value })}
+                />
+              </label>
+              <label>
+                Kategori
+                <select
+                  value={create ? createValue : plan.category}
+                  onChange={(e) => {
+                    setCreate(e.target.value === createValue);
+                    patch({
+                      category:
+                        e.target.value === createValue ? "" : e.target.value,
+                      name: "",
+                    });
+                  }}
+                >
+                  {!create && !plan.category && (
+                    <option value="" disabled>
+                      Vælg kategori
+                    </option>
+                  )}
+                  {options}
+                  <option value={createValue}>+ Opret ny kategori</option>
+                </select>
+              </label>
+            </>
+          )}
+          {plan.action === "category" && plan.category && (
+            <p>Nuværende navn · {book.labels[plan.category]}</p>
+          )}
+          {(plan.action === "category" || (rule && create)) && (
+            <label>
+              Kategorinavn
+              <input
+                value={plan.name}
+                maxLength={60}
+                placeholder="Fx Kæledyr"
+                onChange={(e) => patch({ name: e.target.value })}
+              />
+            </label>
+          )}
+          {plan.action === "delete_category" && (
+            <>
+              <p>
+                Når I sletter “{book.labels[plan.category]}”, flyttes alle
+                tilhørende posteringer og regler.
+              </p>
+              <label>
+                Flyt til
+                <select
+                  value={plan.replacement}
+                  onChange={(e) => patch({ replacement: e.target.value })}
+                >
+                  {options.filter((o) => o.key !== plan.category)}
+                </select>
+              </label>
+            </>
+          )}
+          {plan.action === "delete_rule" && (
+            <p>
+              Reglen fjernes fra fremtidige importer. Allerede tildelte
+              kategorier bevares.
+            </p>
+          )}
+          {(rule || applyAll) && (
+            <>
+              <label>
+                Anvend på
+                <select
+                  value={plan.scope}
+                  onChange={(e) => patch({ scope: e.target.value })}
+                >
+                  {Object.entries(scopes)
+                    .filter(([v]) => !applyAll || v !== "future")
+                    .map(([v, k]) => (
+                      <option key={v} value={v}>
+                        {applyAll ? k.replace("Også ", "") : k}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <small>
+                {plan.scope === "future"
+                  ? "Eksisterende posteringer beholder deres kategori."
+                  : "Alle datoer og konti er med, også fravalgte poster."}{" "}
+                {plan.scope === "all" &&
+                  "Manuelle kategorier kan blive overskrevet."}
+              </small>
+            </>
+          )}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="manageButtons">
+        <button
+          disabled={busy}
+          onClick={() => (preview ? setPreview(null) : close())}
+        >
+          {preview ? "Tilbage" : "Annuller"}
+        </button>
+        <button className="dark" disabled={busy || !!invalid} onClick={submit}>
+          {busy ? "Vent…" : preview ? "Bekræft ændringer" : "Se ændringer"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}

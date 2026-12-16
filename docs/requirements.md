@@ -10,7 +10,9 @@ Fjord skal gøre det muligt for en husstand at se, hvad pengene går til, og fin
 | Kort | Brugeren kan vælge flere fakturaer på én gang, kontrollere hver faktura og godkende de gyldige samlet. En afvigelse fra fakturaens sum afviser filen. |
 | Andre konti | Brugeren kan give hver CSV-konto et navn og importere overlappende udtræk. Fjord springer kendte posteringer over og bevarer ens køb, der optræder flere gange i samme fil. |
 | Kontrol | Forhåndsvisning ændrer ingen posteringer. Der skal være mulighed for at rette en kategori, huske en regel, fravælge en post og fjerne en import. |
-| Udgifter | Indtægter, kontosaldi og kortindbetalinger indgår ikke. Kortrefusioner reducerer udgifterne. Genkendte overførsler og kortbetalinger fra andre konti fravælges som udgangspunkt. |
+| Kategorier og regler | Brugeren kan vedligeholde kategorier og regler for eksakt tekst, deltekst, begyndelse og slutning. Brugeren kan forhåndsvise en eller alle regler på tidligere posteringer og vælge kun ukategoriserede eller alle match. |
+| Forslag i chat | Modellen kan udforme et redigerbart forslag til ændring af regler og kategorier. Brugeren skal bekræfte ændringen i appen. |
+| Udgifter | Indtægter, kontosaldi, udlæg og kortindbetalinger indgår ikke. Kategorien Udlæg udelukkes automatisk, også når en regel tildeler den. Kortrefusioner reducerer udgifterne. Genkendte overførsler og kortbetalinger fra andre konti fravælges som udgangspunkt. |
 | Periode | Første visning bruger indeværende måned i Danmark. Genveje omfatter denne og forrige uge, måned, kvartal og år. Brugeren kan vælge alle datoer eller selv angive begge grænser. |
 | Analyse | Overblik, kategorier og posteringer følger valget. Vis forrige periode samt årets gennemsnit og median pr. måned. Oplys, hvilke måneder og filer der indgår. |
 | Besparelser | Vis et regneeksempel, når datagrundlaget tillader det. En valgfri sprogmodel kan besvare opfølgende spørgsmål på dansk. |

@@ -41,7 +41,7 @@ const icons = {
   Uncategorised: Receipt,
 };
 export function CategoryIcon({ name }) {
-  const Icon = icons[name] || Package;
+  const Icon = Object.hasOwn(icons, name) ? icons[name] : Package;
   return (
     <span className="rowIcon">
       <Icon size={17} />
@@ -161,24 +161,7 @@ export function Dialog({ title, close, children, variant = "" }) {
 }
 
 const labels = {
-  Groceries: "Dagligvarer",
-  "Dining & takeaway": "Restaurant og takeaway",
-  "Home & utilities": "Hjem og forbrug",
-  Housing: "Bolig",
-  Shopping: "Indkøb",
-  "Health & care": "Sundhed og pleje",
-  Leisure: "Fritid",
-  "Kids & toys": "Børn og legetøj",
-  "Municipal fees": "Kommunale udgifter",
-  Memberships: "Kontingenter",
-  Subscriptions: "Abonnementer",
-  "Phone & internet": "Telefon og internet",
-  Insurance: "Forsikring",
-  Education: "Uddannelse",
-  Gifts: "Gaver",
-  Uncategorised: "Ukategoriseret",
-  Other: "Andet",
-  Travel: "Rejser",
+  Outlay: "Udlæg",
   "Card repayment": "Betaling af kreditkort",
   Transfer: "Overførsel",
   Manual: "Manuelt fravalgt",

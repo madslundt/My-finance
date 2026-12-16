@@ -24,6 +24,14 @@ docker compose up -d --build --wait
 4. Kontrollér datagrundlaget, før I vurderer spareforslagene. En faktura kan dække dele af to måneder. For at få hele december med kan I få brug for januar-fakturaen fra året efter.
 5. Under **Filer** kan I gennemgå posteringerne fra en enkelt import eller slette den igen.
 
+## Kategorier og regler
+
+Under **Kategorier** kan I oprette og omdøbe kategorier, flytte poster fra en kategori og styre automatiske regler. Vælg **Ny regel** og angiv, hvad beskrivelsen skal indeholde, starte eller slutte med eller være præcis lig med. I kan bruge reglen fremover, også på tidligere ukategoriserede poster eller på alle tidligere match. Vælg **Se ændringer** for at kontrollere resultatet, før I gemmer.
+
+Brug **Udlæg** til køb, som andre skal betale tilbage. De påvirker ingen forbrugstal. Vælg **Posteringer → Udlæg** for at finde dem igen. Kategorien kan også tildeles automatisk med en regel.
+
+I **Spørg Fjord → Kategorier og regler** kan I fx skrive “Opret en regel, så beskrivelser med Dyrlæge får den nye kategori Kæledyr. Medtag også tidligere køb.” Ret eventuelt forslaget, og bekræft det i webappen. Chatten gemmer aldrig ændringer på egen hånd.
+
 ## Valgfri sprogmodel og MCP
 
 Under **Indstillinger** kan I angive API-adresse, modelnavn og eventuel nøgle til en server, der understøtter OpenAI Chat Completions. Vælg **Test forbindelse** og derefter **Gem indstillinger**. I kan nu bruge **Spørg Fjord** om udgifterne i den valgte periode. Import, grafer, sammenligninger og det første spareforslag virker uden en model.

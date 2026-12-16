@@ -15,6 +15,8 @@ from statistics import median
 
 import pdfplumber
 
+from categories import DEFAULTS, get_rules, initialize, labels, matching_rule
+
 RULES = {
     "Groceries": r"\b(netto\b|rema\s*1000|lidl|foetex|føtex|meny|bilka|coop|365\b|kvickly|superbrugsen|dagli.brugsen|spar\b|nemlig|7-eleven)|slagter",
     "Dining & takeaway": r"\b(bk |infoteria|joe the juice|mcd|sunset|bones |flammen|dej |saigon|restaurant|cafe|café|wolt|just.?eat)|pizz|churros|sushi",
@@ -31,7 +33,6 @@ RULES = {
     "Insurance": r"forsikring|tryg\b",
     "Travel": r"airbnb|booking.com|hotel|norwegian air",
 }
-CATEGORIES = [*RULES, "Housing", "Education", "Gifts", "Other", "Uncategorised"]
 REPAY = re.compile(r"\b(bank norwegian|norwegian bank|noba bank)\b", re.IGNORECASE)
 TRANSFER = re.compile(
     r"^(overført til|overførsel til|til konto|egen overførsel|internal transfer|nordnet|saxo bank)\b",
@@ -175,8 +176,8 @@ def database():
         CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, batch INTEGER REFERENCES imports(id) ON DELETE CASCADE,
           fingerprint TEXT UNIQUE, day TEXT, merchant TEXT, cents INTEGER, category TEXT, excluded TEXT);
         CREATE INDEX IF NOT EXISTS by_day ON expenses(day);
-        CREATE TABLE IF NOT EXISTS rules(merchant TEXT PRIMARY KEY,category TEXT);
         """)
+        initialize(db)
         with db:
             yield db
     finally:
@@ -218,12 +219,20 @@ def ingest_statements(statements, save=False):
     # as a commit, including rows from earlier files in this selection.
     with database() as db:
         db.execute("BEGIN IMMEDIATE" if save else "BEGIN")
-        rules = dict(db.execute("SELECT merchant,category FROM rules"))
+        rules = get_rules(db)
         pending = set()
         return [
             _apply_statement(db, statement, save, rules, pending)
             for statement in statements
         ]
+
+
+def mark_outlays(rows):
+    # Derive this flag for presentation only. Keep other exclusions independent
+    # so moving a purchase back out of Udlæg restores its preceding status.
+    for row in rows:
+        if row["category"] == "Udlæg" and not row["excluded"]:
+            row["excluded"] = "Outlay"
 
 
 def _apply_statement(db, statement, save, rules, pending):
@@ -243,7 +252,8 @@ def _apply_statement(db, statement, save, rules, pending):
                 "SELECT 1 FROM expenses WHERE fingerprint=?", (fp,)
             ).fetchone()
         ):
-            r["category"] = rules.get(merchant, r["category"])
+            if rule := matching_rule(merchant, rules):
+                r["category"] = rule["category"]
             pending.add(fp)
             new.append(dict(r, fp=fp))
     dup = len(rows) - len(new)
@@ -256,6 +266,7 @@ def _apply_statement(db, statement, save, rules, pending):
             "INSERT INTO expenses(batch,fingerprint,day,merchant,cents,category,excluded) VALUES(:batch,:fp,:day,:merchant,:cents,:category,:excluded)",
             [dict(r, batch=batch) for r in new],
         )
+    mark_outlays(new)
     return {
         "account": account,
         "source": source,
@@ -276,11 +287,13 @@ def _apply_statement(db, statement, save, rules, pending):
 def ledger():
     with database() as db:
         db.execute("BEGIN")
+        catalog = labels(db)
+        rules = get_rules(db)
         imports = [
             dict(r)
             for r in db.execute("""SELECT i.id,source,account,start,end,skipped,duplicates,added,
-          count(*) AS n, sum(CASE WHEN excluded='' THEN cents ELSE 0 END) AS total,
-          sum(excluded!='') AS excluded FROM imports i JOIN expenses e ON e.batch=i.id GROUP BY i.id ORDER BY i.id DESC""")
+          count(*) AS n, sum(CASE WHEN excluded='' AND category!='Udlæg' THEN cents ELSE 0 END) AS total,
+          sum(excluded!='' OR category='Udlæg') AS excluded FROM imports i JOIN expenses e ON e.batch=i.id GROUP BY i.id ORDER BY i.id DESC""")
         ]
         rows = [
             dict(r)
@@ -288,9 +301,17 @@ def ledger():
                 """SELECT e.*,account,source FROM expenses e JOIN imports i ON i.id=e.batch ORDER BY day DESC,e.id DESC"""
             )
         ]
+    mark_outlays(rows)
     for r in rows:
         del r["fingerprint"]
-    return {"imports": imports, "rows": rows, "categories": CATEGORIES}
+    return {
+        "imports": imports,
+        "rows": rows,
+        "categories": list(catalog),
+        "labels": catalog,
+        "defaults": DEFAULTS,
+        "rules": rules,
+    }
 
 
 def previous(month):
@@ -352,6 +373,7 @@ def period_report(start, end, previous_start, book=None):
             date.fromisoformat(start).toordinal() - 1
         ).isoformat(),
         months=year,
+        category_labels=book["labels"],
         monthly_totals={m: sum(totals[m].values()) for m in year},
         count=count,
         **stats(),

@@ -1,3 +1,4 @@
+import { Categories, ManageDialog, describePlan } from "./Categories";
 import { Settings } from "./Settings";
 import { PeriodPicker } from "./PeriodPicker";
 import {
@@ -26,7 +27,7 @@ import {
 import { Overview } from "./Overview";
 import { Edit, ImportList, UploadDialog, Chat } from "./Actions";
 
-function Transactions({ rows, recent, more, edit, report }) {
+function Transactions({ labels, rows, recent, more, edit, report }) {
   const [limit, setLimit] = useState(60);
   const colors = Object.keys(report?.categories || {});
   return (
@@ -37,7 +38,11 @@ function Transactions({ rows, recent, more, edit, report }) {
             ? "Seneste posteringer"
             : rows.length + (rows.length === 1 ? " postering" : " posteringer")}
         </h2>
-        {recent ? <More onClick={more} /> : <b>{money(sum(rows), true)}</b>}
+        {recent ? (
+          <More onClick={more} />
+        ) : (
+          <b>{money(sum(rows.filter((r) => !r.excluded)), true)}</b>
+        )}
       </div>
       <div className="tr thead">
         <span>Beskrivelse</span>
@@ -46,7 +51,8 @@ function Transactions({ rows, recent, more, edit, report }) {
         <span>Beløb</span>
       </div>
       {rows.slice(0, recent ? 5 : limit).map((r) => {
-        const color = palette[colors.indexOf(r.category)] || "#bbbecb";
+        const color =
+          palette[colors.indexOf(r.category) % palette.length] || "#bbbecb";
         return (
           <button
             key={r.id}
@@ -67,7 +73,7 @@ function Transactions({ rows, recent, more, edit, report }) {
             </span>
             <span>
               <span className="tag" style={{ background: color + "36" }}>
-                {da(r.category)}
+                {labels[r.category]}
               </span>
             </span>
             <span>{shortDate(r.day)}</span>
@@ -104,6 +110,7 @@ function App() {
     [draft, setDraft] = useState(""),
     [busy, setBusy] = useState(false),
     [chatError, setChatError] = useState("");
+  const [manageChat, setManageChat] = useState(false);
   const [fail, setFail] = useState("");
   const revision = useRef(0);
   async function refresh(
@@ -183,6 +190,7 @@ function App() {
     );
 
   const { period, report } = book;
+  const organize = tab === "Kategorier";
   const settings = tab === "Indstillinger";
   const overview = tab === "Overblik" && !!book.rows.length;
   const transactions = tab === "Posteringer" && !!book.rows.length;
@@ -211,7 +219,30 @@ function App() {
   }
   const close = () => setDialog(null);
   const upload = () => setDialog("import");
-  async function send(content) {
+  function openChat(manage = false) {
+    if (!book.llm.configured) return go("Indstillinger");
+    setManageChat(manage);
+    setDialog("chat");
+  }
+  async function savePlan(count, savedPlan) {
+    const summary = describePlan(savedPlan, book);
+    await refresh();
+    const text =
+      "Gemt · " +
+      count +
+      (count === 1 ? " postering ændret" : " posteringer ændret");
+    if (dialog.chat) {
+      setMessages((old) => [
+        ...old.slice(0, -1),
+        { role: "assistant", content: text + ". " + summary },
+      ]);
+      setDialog("chat");
+    } else {
+      setNote(text);
+      close();
+    }
+  }
+  async function send(content, manage = manageChat) {
     if (!book.llm.configured) return go("Indstillinger");
     if (busy || !content.trim()) return;
     const next = [...messages, { role: "user", content: content.trim() }];
@@ -224,11 +255,25 @@ function App() {
         ...periodParams(period),
         base_url: book.llm.base_url,
         model: book.llm.model,
-        messages: next.slice(-11),
+        manage,
+        messages: next.slice(-11).map(({ role, content, proposal }) => ({
+          role,
+          content: proposal
+            ? content + " " + describePlan(proposal, book)
+            : content,
+        })),
       });
       setMessages((old) =>
         old === next
-          ? [...next, { role: "assistant", content: res.answer.slice(0, 6000) }]
+          ? [
+              ...next,
+              {
+                role: "assistant",
+                content: res.answer.slice(0, 6000),
+                proposal: res.proposal,
+                summary: res.proposal ? describePlan(res.proposal, book) : null,
+              },
+            ]
           : old,
       );
     } catch (e) {
@@ -241,6 +286,7 @@ function App() {
   const table = (
     <Transactions
       {...{ rows, report }}
+      labels={book.labels}
       recent={overview}
       more={() => go("Posteringer")}
       edit={setDialog}
@@ -258,7 +304,13 @@ function App() {
             <Logo />
           </button>
           <nav>
-            {["Overblik", "Posteringer", "Filer", "Indstillinger"].map((t) => (
+            {[
+              "Overblik",
+              "Posteringer",
+              "Kategorier",
+              "Filer",
+              "Indstillinger",
+            ].map((t) => (
               <button
                 className={"plain " + (t === tab ? "active" : "")}
                 key={t}
@@ -269,13 +321,7 @@ function App() {
             ))}
           </nav>
           <div className="actions">
-            <button
-              aria-label="Spørg Fjord"
-              disabled={!book.rows.length}
-              onClick={() =>
-                book.llm.configured ? setDialog("chat") : go("Indstillinger")
-              }
-            >
+            <button aria-label="Spørg Fjord" onClick={() => openChat(organize)}>
               <Sparkles size={18} />
               <span>Spørg Fjord</span>
             </button>
@@ -289,13 +335,15 @@ function App() {
       <main className="shell">
         <div className="heading">
           <h1>
-            {settings
-              ? "Indstillinger"
-              : overview
-                ? "Overblik over udgifter"
-                : transactions
-                  ? "Posteringer"
-                  : "Filer"}
+            {organize
+              ? "Kategorier og regler"
+              : settings
+                ? "Indstillinger"
+                : overview
+                  ? "Overblik over udgifter"
+                  : transactions
+                    ? "Posteringer"
+                    : "Filer"}
           </h1>
           {(transactions || overview) && (
             <PeriodPicker
@@ -305,7 +353,13 @@ function App() {
             />
           )}
         </div>
-        {settings ? (
+        {organize ? (
+          <Categories
+            book={book}
+            open={(plan) => setDialog({ plan })}
+            ask={() => openChat(true)}
+          />
+        ) : settings ? (
           <Settings
             llm={book.llm}
             saved={(llm) => {
@@ -320,8 +374,9 @@ function App() {
             {...{ book, period, report }}
             openCategory={(category) => go("Posteringer", { category })}
             ask={(q) => {
-              setDialog("chat");
-              send(q);
+              if (!book.llm.configured) return go("Indstillinger");
+              openChat(false);
+              send(q, false);
             }}
           >
             {table}
@@ -341,12 +396,21 @@ function App() {
               <select
                 aria-label="Kategori"
                 value={filters.category}
-                onChange={(e) => setFilter({ category: e.target.value })}
+                onChange={(e) =>
+                  setFilter({
+                    category: e.target.value,
+                    ...(e.target.value === "Udlæg"
+                      ? { status: "Fravalgt" }
+                      : filters.category === "Udlæg"
+                        ? { status: "Medregnet" }
+                        : {}),
+                  })
+                }
               >
                 <option value="">Alle kategorier</option>
                 {book.categories.map((c) => (
                   <option key={c} value={c}>
-                    {da(c)}
+                    {book.labels[c]}
                   </option>
                 ))}
               </select>
@@ -374,8 +438,8 @@ function App() {
             </div>
             {filters.status !== "Medregnet" && (
               <small>
-                Summen dækker alle viste posteringer. Fravalgte poster tæller
-                ikke med i overblikket.
+                Summen omfatter kun medregnede posteringer. Udlæg og andre
+                fravalgte poster er udeladt.
               </small>
             )}
             {table}
@@ -391,8 +455,18 @@ function App() {
         )}
       </main>
       {dialog === "import" && <UploadDialog {...{ book, refresh, close }} />}
+      {dialog?.plan && (
+        <ManageDialog
+          initial={dialog.plan}
+          book={book}
+          close={() => (dialog.chat ? setDialog("chat") : close())}
+          complete={savePlan}
+        />
+      )}
       {dialog === "chat" && (
         <Chat
+          {...{ manageChat, setManageChat }}
+          review={(plan) => setDialog({ plan, chat: true })}
           llm={book.llm}
           periodName={periodLabel(period)}
           {...{ messages, send, busy, draft, setDraft, close }}

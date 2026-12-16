@@ -12,7 +12,7 @@ WORKDIR /app
 ENV DATA_DIR=/data PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && install -d -m 700 -o 10001 -g 10001 /data
-COPY ledger.py app.py model_config.py ./
+COPY ledger.py app.py categories.py model_config.py ./
 COPY --from=ui /ui/dist ./dist
 USER 10001:10001
 EXPOSE 8080

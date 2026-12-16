@@ -1,15 +1,7 @@
 import { daysBetween, addDays, previousLabel } from "./periods";
 import { useState } from "react";
 import { Info, Sparkles, ArrowDown, ArrowUp } from "lucide-react";
-import {
-  money,
-  da,
-  More,
-  palette,
-  monthName,
-  shortDate,
-  Dialog,
-} from "./shared";
+import { money, More, palette, monthName, shortDate, Dialog } from "./shared";
 
 function series(start, end, book) {
   // Keep the line flat between purchases without allocating a row per day.
@@ -272,7 +264,7 @@ function Ring({ groups, total, count }) {
             : 0;
           const part = (
             <circle
-              key={g.name}
+              key={g.more ? "group" : "cat:" + g.name}
               cx="60"
               cy="60"
               r="49"
@@ -304,7 +296,7 @@ function Ring({ groups, total, count }) {
   );
 }
 
-function idea(groups) {
+function idea(groups, labels) {
   const flexible =
     groups.find(
       (g) =>
@@ -322,7 +314,7 @@ function idea(groups) {
     "Hvis I bruger " +
     rate +
     " % mindre på " +
-    da(flexible.name).toLowerCase() +
+    labels[flexible.name].toLowerCase() +
     ", kan I spare " +
     money(Math.round((flexible.total * rate) / 100), true) +
     " ud af periodens " +
@@ -342,7 +334,7 @@ export function Overview({
   const groups = Object.entries(report.categories).map(([name, data], i) => ({
     name,
     ...data,
-    color: palette[i],
+    color: palette[i % palette.length],
   }));
   const active = groups.filter((g) => g.total !== 0);
   const shown =
@@ -362,7 +354,7 @@ export function Overview({
         ];
   const diff = report.last === null ? null : report.total - report.last;
   const Delta = diff < 0 ? ArrowDown : ArrowUp;
-  const suggestion = idea(active);
+  const suggestion = idea(active, book.labels);
   const partial = partiallyCovered(period, book.imports);
   const prior = previousLabel[period.kind];
   const year = period.end.slice(0, 4);
@@ -449,13 +441,13 @@ export function Overview({
               {shown.map((g) => (
                 <button
                   className="plain"
-                  key={g.name}
+                  key={g.more ? "group" : "cat:" + g.name}
                   onClick={() =>
                     g.more ? setDetail("categories") : openCategory(g.name)
                   }
                 >
                   <i style={{ background: g.color }} />
-                  <span>{da(g.name)}</span>
+                  <span>{g.more ? g.name : book.labels[g.name]}</span>
                   <b>{money(g.total)}</b>
                 </button>
               ))}
@@ -549,11 +541,11 @@ export function Overview({
             </div>
             {groups.map((g) => (
               <button
-                key={g.name}
+                key={g.more ? "group" : "cat:" + g.name}
                 className="plain"
                 onClick={() => openCategory(g.name)}
               >
-                <span>{da(g.name)}</span>
+                <span>{g.more ? g.name : book.labels[g.name]}</span>
                 {["total", "last", "average", "median"].map((k) => (
                   <span key={k}>{money(g[k])}</span>
                 ))}

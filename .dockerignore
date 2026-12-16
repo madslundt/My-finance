@@ -17,3 +17,4 @@ src/**
 !model_config.py
 !ledger.py
 !requirements.txt
+!categories.py

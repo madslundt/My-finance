@@ -8,6 +8,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { api, Dialog, shortDate, money } from "./shared";
+import { periodLabel } from "./periods";
 import {
   CategoryBadge,
   CategoryIcon,
@@ -160,7 +161,7 @@ export function Categories({
         {book.llm.configured && (
           <button className="plain more" onClick={ask}>
             <Sparkles size={17} />
-            Lav en regel med Fjord
+            Få hjælp fra Fjord
           </button>
         )}
       </section>
@@ -256,6 +257,8 @@ function title(plan) {
       return "Slet kategori";
     case "delete_rule":
       return "Slet regel";
+    case "assign":
+      return "Kategorisér posteringer";
     case "apply_all":
       return "Anvend alle regler";
     case "rule":
@@ -289,6 +292,19 @@ export function describePlan(p, book) {
           ? "alle tidligere match"
           : "ukategoriserede posteringer")
       );
+    case "assign":
+      return (
+        [
+          periodLabel(p),
+          p.pattern && describe(p),
+          p.source_category && "Fra “" + book.labels[p.source_category] + "”",
+        ]
+          .filter(Boolean)
+          .join(" · ") +
+        " → " +
+        (p.name || label) +
+        " · Kun denne gang"
+      );
     case "rule":
       return (
         describe(p) +
@@ -320,7 +336,7 @@ function Impact({ summary, plan, book }) {
           udgifterne.
         </p>
       )}
-      {plan.name && plan.action === "rule" && (
+      {plan.name && ["rule", "assign"].includes(plan.action) && (
         <p>Kategorien “{plan.name}” oprettes samtidig.</p>
       )}
       {plan.action === "rule" && (
@@ -337,7 +353,11 @@ function Impact({ summary, plan, book }) {
       {affected_rules > 0 && <p>Berørte regler · {affected_rules}</p>}
       {rows.length > 0 && (
         <>
-          <small>Alle datoer er med. Beløb og særskilte fravalg bevares.</small>
+          <small>
+            {plan.action === "assign"
+              ? "Kun de viste posteringer ændres. Regler og fremtidige importer påvirkes ikke."
+              : "Alle datoer er med. Beløb og særskilte fravalg bevares."}
+          </small>
           <div className="preview">
             {rows.slice(0, limit).map((r) => (
               <div key={r.id}>
@@ -401,7 +421,9 @@ export function ManageDialog({ initial, book, close, complete }) {
   };
   const old = book.rules.find((r) => r.id === plan.rule_id);
   const rule = plan.action === "rule";
-  const editingCategory = plan.action === "category" || (rule && create);
+  const assign = plan.action === "assign";
+  const editingCategory =
+    plan.action === "category" || ((rule || assign) && create);
   const style = editingCategory
     ? (plan.style ??
       (plan.category
@@ -411,8 +433,13 @@ export function ManageDialog({ initial, book, close, complete }) {
   const change = { ...plan, style };
   const applyAll = plan.action === "apply_all";
   const invalid =
-    (rule &&
-      (!plan.pattern.trim() || (!plan.exclude && !create && !plan.category))) ||
+    (rule && !plan.pattern.trim()) ||
+    (assign &&
+      (!plan.start ||
+        !plan.end ||
+        plan.start > plan.end ||
+        (!plan.pattern.trim() && !plan.source_category))) ||
+    ((rule || assign) && !plan.exclude && !create && !plan.category) ||
     (editingCategory && !plan.name.trim()) ||
     (plan.rule_id && !old);
   async function submit() {
@@ -455,7 +482,43 @@ export function ManageDialog({ initial, book, close, complete }) {
         <Impact summary={preview} plan={change} book={book} />
       ) : (
         <>
-          {rule && (
+          {assign && (
+            <>
+              <p>
+                Vælg medregnede posteringer med en søgetekst, en nuværende
+                kategori eller begge dele. Der oprettes ingen regel.
+              </p>
+              <div className="dates">
+                <label>
+                  Fra
+                  <input
+                    type="date"
+                    value={plan.start}
+                    onChange={(e) => patch({ start: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Til og med
+                  <input
+                    type="date"
+                    value={plan.end}
+                    onChange={(e) => patch({ end: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="categoryField">
+                Nuværende kategori
+                <CategoryPicker
+                  book={book}
+                  label="Nuværende kategori"
+                  all
+                  value={plan.source_category}
+                  onChange={(source_category) => patch({ source_category })}
+                />
+              </div>
+            </>
+          )}
+          {(rule || assign) && (
             <>
               <label>
                 Beskrivelsen
@@ -479,24 +542,26 @@ export function ManageDialog({ initial, book, close, complete }) {
                   onChange={(e) => patch({ pattern: e.target.value })}
                 />
               </label>
-              <label>
-                Handling
-                <select
-                  value={plan.exclude ? "exclude" : "assign"}
-                  onChange={(e) => {
-                    setCreate(false);
-                    patch({
-                      exclude: e.target.value === "exclude",
-                      style: null,
-                      category: "",
-                      name: "",
-                    });
-                  }}
-                >
-                  <option value="assign">Tildel kategori</option>
-                  <option value="exclude">Udelad fra udgifter</option>
-                </select>
-              </label>
+              {rule && (
+                <label>
+                  Handling
+                  <select
+                    value={plan.exclude ? "exclude" : "assign"}
+                    onChange={(e) => {
+                      setCreate(false);
+                      patch({
+                        exclude: e.target.value === "exclude",
+                        style: null,
+                        category: "",
+                        name: "",
+                      });
+                    }}
+                  >
+                    <option value="assign">Tildel kategori</option>
+                    <option value="exclude">Udelad fra udgifter</option>
+                  </select>
+                </label>
+              )}
               {plan.exclude ? (
                 <small>
                   Brug dette til fx udlæg. Posteringerne beholder deres
@@ -504,7 +569,7 @@ export function ManageDialog({ initial, book, close, complete }) {
                 </small>
               ) : (
                 <div className="categoryField">
-                  Kategori
+                  {assign ? "Ny kategori" : "Kategori"}
                   <CategoryPicker
                     book={book}
                     value={plan.category}

@@ -1606,8 +1606,7 @@ dialog[open] .inside > .block.dark {
 .organize .section,
 .manageRow,
 .manageButtons,
-.rowTools,
-.chatMode {
+.rowTools {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1702,30 +1701,6 @@ dialog[open] .inside > .block.dark {
 .manageDialog .preview > div {
   gap: 12px;
 }
-.chatMode {
-  background: #eeeae6;
-  padding: 4px;
-  gap: 4px;
-  border-radius: 10px;
-}
-.chatMode button {
-  flex: 1 0 auto;
-  min-height: 34px;
-  background: none;
-  border: 0;
-  font-size: 13px;
-  padding: 0 6px;
-}
-.chatMode button[aria-pressed="true"] {
-  background: var(--paper);
-  box-shadow: 0 1px 3px #241c141a;
-}
-.manageIntro p {
-  margin-top: 6px;
-}
-.manageIntro {
-  margin-bottom: 14px;
-}
 .legend button span,
 .matrix span {
   overflow-wrap: anywhere;
@@ -1777,9 +1752,6 @@ dialog[open] .inside > .block.dark {
   }
   nav button.plain {
     padding: 0;
-  }
-  .chatMode button {
-    font-size: 12px;
   }
 }
 

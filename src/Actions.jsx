@@ -518,8 +518,6 @@ export function Edit({ entry, book, close, refresh }) {
 }
 
 export function Chat({
-  manageChat,
-  setManageChat,
   review,
   llm,
   periodName,
@@ -531,64 +529,30 @@ export function Chat({
   setDraft,
 }) {
   const conversation = useRef(null);
+  const latestChange = messages.findLastIndex((m) => m.proposal || m.saved);
   useEffect(() => {
     const scroll = conversation.current;
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    if (scroll && messages.length) scroll.scrollTop = scroll.scrollHeight;
   }, [busy, messages, error]);
   return (
     <>
       <small className="chatContext">
-        {manageChat ? "Alle datoer" : periodName} · {llm.model}
+        {periodName} · {llm.model}
       </small>
-      <div className="chatMode">
-        <button
-          aria-pressed={!manageChat}
-          disabled={busy}
-          onClick={() => setManageChat(false)}
-        >
-          Udgifter
-        </button>
-        <button
-          aria-pressed={manageChat}
-          disabled={busy}
-          onClick={() => setManageChat(true)}
-        >
-          Kategorier og regler
-        </button>
-      </div>
       <div className="conversation" role="log" ref={conversation}>
-        {manageChat && !messages.length && (
-          <div className="manageIntro">
-            <h3>Hvad vil I ændre?</h3>
-            <p>
-              Beskriv en kategori eller regel. I kan rette forslaget og se de
-              berørte posteringer, før I bekræfter. Regler gælder på tværs af
-              perioder. Fjord sender kategorinavne og egne regler til modellen.
-            </p>
-            <button
-              onClick={() =>
-                setDraft(
-                  "Opret en regel, så beskrivelser med Dyrlæge får den nye kategori Kæledyr. Medtag også tidligere køb.",
-                )
-              }
-            >
-              Indsæt et eksempel
-            </button>
-          </div>
-        )}
-        {!messages.length && !manageChat && (
+        {!messages.length && (
           <>
             <Sparkles size={30} />
-            <h3>Hvad vil I gerne undersøge?</h3>
+            <h3>Hvad vil I have hjælp til?</h3>
             <p>
-              Spørg om jeres fælles udgifter. Fjord bruger månedstal og udgifter
-              pr. forretning for den valgte og den foregående periode. Tjek
-              svarene mod jeres kontoudtog.
+              Spørg om jeres udgifter, opret eller ret kategorier, og få hjælp
+              til at kategorisere posteringer. I gennemgår og bekræfter selv
+              alle ændringer.
             </p>
             {[
-              "Hvor kan vi spare næste måned?",
               "Hvad har ændret sig siden forrige periode?",
-              "Hvor bruger vi flest penge på indkøb?",
+              "Hvilke posteringer mangler en kategori?",
+              "Opret en kategori til kæledyr",
             ].map((q) => (
               <button key={q} onClick={() => send(q)}>
                 {q}
@@ -608,7 +572,7 @@ export function Chat({
             {m.proposal && (
               <div className="proposal">
                 <b>{m.summary}</b>
-                {i === messages.length - 1 && (
+                {i === latestChange && (
                   <button
                     className="dark block"
                     disabled={busy}
@@ -623,8 +587,7 @@ export function Chat({
         ))}
         {busy && (
           <p className="thinking">
-            <LoaderCircle size={18} />{" "}
-            {manageChat ? "Forbereder forslag…" : "Gennemgår jeres udgifter…"}
+            <LoaderCircle size={18} /> Fjord tænker…
           </p>
         )}
         {error && <p role="alert">{error}</p>}
@@ -636,9 +599,7 @@ export function Chat({
         }}
       >
         <input
-          placeholder={
-            manageChat ? "Beskriv ændringen…" : "Spørg om jeres udgifter…"
-          }
+          placeholder="Skriv til Fjord…"
           aria-label="Besked"
           value={draft}
           maxLength={2000}

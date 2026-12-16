@@ -132,52 +132,227 @@ def test_validation_and_existing_edit(client):
     assert ledger.ledger()["labels"] == DEFAULTS
 
 
-@pytest.mark.parametrize("manage", [True, False])
-def test_chat_drafts_never_write(client, monkeypatch, manage):
+@pytest.fixture
+def chat(client, monkeypatch):
     monkeypatch.setenv("LLM_BASE_URL", "http://model.example/v1")
     monkeypatch.setenv("LLM_MODEL", "test")
+    history = []
 
-    def reply(self, messages):
-        if not messages[0]["content"].startswith("You draft"):
-            return "[CATEGORY_DRAFT]"
-        return json.dumps(
-            {
-                "action": "rule",
-                "category": "Dagligvarer",
-                "pattern": "Kiosk",
-                "scope": "all",
-            }
+    def ask(question, response):
+        history.append({"role": "user", "content": question})
+        calls = []
+
+        def reply(self, messages):
+            assert messages[1:] == history
+            calls.append(json.loads(messages[0]["content"].split("DATA:\n")[-1]))
+            return response if isinstance(response, str) else json.dumps(response)
+
+        monkeypatch.setattr("model_config.Connection.complete", reply)
+        result = client.post(
+            "/api/chat",
+            json={
+                "base_url": "http://model.example/v1",
+                "model": "test",
+                "start": "2026-03-01",
+                "end": "2026-03-31",
+                "previous_start": "2026-02-01",
+                "messages": history,
+            },
         )
+        assert result.is_success, result.text
+        assert len(calls) == 1
+        data = result.json()
+        history.append({"role": "assistant", "content": data["answer"]})
+        return data, calls[0]
 
-    monkeypatch.setattr("model_config.Connection.complete", reply)
+    return ask
+
+
+def test_chat_period_is_independent_of_single_day_import(chat):
+    ledger.ingest(record("Kiosk", "16.03.2026"), save=True)
+    data, facts = chat(
+        "Hvilken periode er valgt, og hvad dækker filen?",
+        "Valgt [SELECTED] med [F1]. Forrige [PREVIOUS]. Fil [FILE1].",
+    )
+    assert data["answer"] == (
+        "Valgt 1. marts 2026 – 31. marts 2026 med 27,50 kr. "
+        "Forrige 1. februar 2026 – 28. februar 2026. Fil 16. marts 2026."
+    )
+    assert "2026-03-16" not in json.dumps(facts)
+    assert facts["coverage"][0]["selected"] == "partial range"
+    assert facts["coverage"][0]["previous"] == "none"
+    result, _ = chat(
+        "Flyt købet til Andet",
+        {"action": "assign", "pattern": "Kiosk", "category": "Andet"},
+    )
+    plan = result["proposal"]
+    assert [plan["start"], plan["end"]] == ["2026-03-01", "2026-03-31"]
+
+
+@pytest.mark.parametrize(
+    ("period", "expected"),
+    [
+        ("selected", ["2026-03-01", "2026-03-31"]),
+        ("previous", ["2026-02-01", "2026-02-28"]),
+        ("all", ["2026-01-03", "2026-03-16"]),
+    ],
+)
+def test_assignment_periods_resolve_in_ledger(chat, period, expected):
+    for day in ("03.01.2026", "18.02.2026", "16.03.2026"):
+        ledger.ingest(record("Kiosk", day), save=True)
+    data, _ = chat(
+        "Flyt køb fra perioden",
+        {"action": "assign", "pattern": "Kiosk", "category": "Andet", "period": period},
+    )
+    plan = data["proposal"]
+    assert [plan["start"], plan["end"]] == expected
+
+
+def test_chat_drafts_never_write(client, chat):
     ledger.ingest(record("Kiosk"), save=True)
-    body = {
-        "manage": manage,
-        "base_url": "http://model.example/v1",
-        "model": "test",
-        "start": "2026-03-01",
-        "end": "2026-03-31",
-        "previous_start": "2026-02-01",
-        "messages": [
-            {
-                "role": "user",
-                "content": "Kategorisér Kiosk som dagligvarer, også tidligere køb.",
-            }
-        ],
-    }
-    plan = client.post("/api/chat", json=body).json()["proposal"]
+    data, _ = chat(
+        "Opret en regel for Kiosk som dagligvarer, også tidligere køb.",
+        {
+            "action": "rule",
+            "category": "Dagligvarer",
+            "pattern": "Kiosk",
+            "scope": "all",
+        },
+    )
+    plan = data["proposal"]
     assert plan["category"] == "Groceries"
     assert not ledger.ledger()["rules"]
     assert ledger.ledger()["rows"][0]["category"] == "Uncategorised"
     commit(client, **plan)
     assert ledger.ledger()["rows"][0]["category"] == "Groceries"
-    monkeypatch.setattr(
-        "model_config.Connection.complete", lambda *_: '{"action":"delete_everything"}'
-    )
-    assert (
-        "proposal" not in client.post("/api/chat", json={**body, "manage": True}).json()
-    )
+    data, facts = chat("Hvilke regler har vi?", "Kiosk går til Dagligvarer.")
+    assert "proposal" not in data
+    assert facts["rules"][0]["pattern"] == "Kiosk"
+    assert facts["category_labels"]["Groceries"] == "Dagligvarer"
+    assert facts["merchants"][0][2] == "Kiosk"
+    invalid, _ = chat("Slet alt", {"action": "delete_everything"})
+    assert "proposal" not in invalid
     assert len(ledger.ledger()["rules"]) == 1
+
+
+def test_assignment_without_matches_does_not_create_category(client):
+    plan = {
+        "action": "assign",
+        "name": "Snacks",
+        "pattern": "Kiosk",
+        "start": "2026-03-01",
+        "end": "2026-03-31",
+    }
+    assert client.post("/api/categories/preview", json=plan).status_code == 422
+    assert "Snacks" not in ledger.ledger()["labels"]
+    ledger.ingest(record("Kiosk"), save=True)
+    token = client.post("/api/categories/preview", json=plan).json()["token"]
+    client.patch(
+        "/api/expense/1", json={"category": "Other", "exclude": True}
+    ).raise_for_status()
+    stale = client.post("/api/categories/confirm", json={"plan": plan, "token": token})
+    assert stale.status_code == 409
+    assert "Snacks" not in ledger.ledger()["labels"]
+
+
+def test_chat_spending_then_create_assign_and_rename(client, chat):
+    ledger.ingest(record("Kiosk"), save=True)
+    data, _ = chat("Hvor brugte vi penge?", "I brugte [F1] i Kiosk.")
+    assert data == {"answer": "I brugte 27,50 kr. i Kiosk."}
+    data, _ = chat("Opret Snacks", {"action": "category", "name": "Snacks"})
+    assert "Snacks" not in ledger.ledger()["labels"]
+    commit(client, **data["proposal"])
+    data, facts = chat(
+        "Flyt købet til den nye kategori",
+        {"action": "assign", "pattern": "Kiosk", "category": "Snacks"},
+    )
+    assert facts["category_labels"]["Snacks"] == "Snacks"
+    plan = data["proposal"]
+    assert [plan["start"], plan["end"]] == facts["selected"]
+    assert ledger.ledger()["rows"][0]["category"] == "Uncategorised"
+    commit(client, **plan)
+    data, facts = chat(
+        "Omdøb den til Slik",
+        {"action": "category", "category": "Snacks", "name": "Slik"},
+    )
+    assert facts["merchants"][0][1] == "Snacks"
+    commit(client, **data["proposal"])
+    assert ledger.ledger()["rows"][0]["category"] == "Slik"
+    assert not ledger.ledger()["rules"]
+    assert (
+        ledger.ingest(record("Kiosk", "02.03.2026"))["rows"][0]["category"]
+        == "Uncategorised"
+    )
+
+
+def test_assign_filters_stale_preview_and_combined_creation(client, chat):
+    for text, day in [
+        ("Kiosk", "01.02.2026"),
+        ("Kiosk", "01.03.2026"),
+        ("Kiosk Vest", "02.03.2026"),
+        ("Netto Kiosk", "03.03.2026"),
+        ("Til konto Kiosk", "04.03.2026"),
+        ("Butik", "05.03.2026"),
+    ]:
+        ledger.ingest(record(text, day), save=True)
+    data, _ = chat(
+        "Flyt ukategoriserede Kiosk-køb til en ny kategori Snacks",
+        {
+            "action": "assign",
+            "pattern": "kIOSK",
+            "name": "Snacks",
+            "source_category": "Ukategoriseret",
+        },
+    )
+    plan = data["proposal"]
+    assert plan["source_category"] == "Uncategorised"
+    before = ledger.ledger()
+    preview = client.post("/api/categories/preview", json=plan).json()
+    assert [r["id"] for r in preview["rows"]] == [3, 2]
+    assert ledger.ledger() == before
+    client.patch(
+        "/api/expense/2", json={"category": "Other", "exclude": False}
+    ).raise_for_status()
+    stale = client.post(
+        "/api/categories/confirm", json={"plan": plan, "token": preview["token"]}
+    )
+    assert stale.status_code == 409
+    assert "Snacks" not in ledger.ledger()["labels"]
+    assert [r["id"] for r in commit(client, **plan)["rows"]] == [3]
+    assert not ledger.ledger()["rules"]
+    assert ledger.ledger()["rows"][0]["category"] == "Uncategorised"
+    data, _ = chat(
+        "Flyt kun Kiosk den 1. februar til Dagligvarer",
+        {
+            "action": "assign",
+            "category": "Dagligvarer",
+            "pattern": "Kiosk",
+            "kind": "exact",
+            "start": "2026-02-01",
+            "end": "2026-02-01",
+        },
+    )
+    assert data["proposal"]["category"] == "Groceries"
+    assert [r["id"] for r in commit(client, **data["proposal"])["rows"]] == [1]
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"pattern": "  "},
+        {"start": "2026-02-30", "end": "2026-03-01"},
+        {"start": "2026-03-01"},
+        {"exclude": True},
+        {"rule_id": 1},
+        {"source_category": "Unknown"},
+        {"category": ""},
+        {"name": "Snacks"},
+    ],
+)
+def test_invalid_assignment_not_offered(chat, patch):
+    plan = {"action": "assign", "pattern": "Kiosk", "category": "Other", **patch}
+    data, _ = chat("Flyt købet", plan)
+    assert "proposal" not in data
 
 
 def test_outlays_do_not_count_in_costs(client):
@@ -237,18 +412,13 @@ def test_outlay_rule_keeps_manual_exclusion(client):
     assert ledger.report("2026-03")["total"] == 0
 
 
-def test_exclude_rule_and_chat_keep_original_category(client, monkeypatch):
-    from categories import draft_change
-    from model_config import Connection
-
-    monkeypatch.setattr(
-        "model_config.Connection.complete",
-        lambda *_: (
-            '{"action":"rule","category":"Udlæg","pattern":"Netto","scope":"all"}'
-        ),
-    )
+def test_exclude_rule_and_chat_keep_original_category(client, chat):
     ledger.ingest(record("Netto"), save=True)
-    plan = draft_change(Connection("", ""), [], DEFAULTS, [])["proposal"]
+    data, _ = chat(
+        "Udelad Netto, også tidligere køb",
+        {"action": "rule", "category": "Udlæg", "pattern": "Netto", "scope": "all"},
+    )
+    plan = data["proposal"]
     assert plan["exclude"] and not plan["category"]
     preview = commit(client, **plan)
     assert preview["rows"][0]["exclude"]
@@ -287,7 +457,13 @@ def test_outlay_migration(client, tmp_path):
 def test_category_style_follows_rename_and_deletion(client):
     ledger.ingest(record("Dyrlæge"), save=True)
     style = {"icon": "PawPrint", "color": "#137e81"}
-    plan = dict(action="rule", pattern="Dyr", name="Hund", scope="all", style=style)
+    plan = {
+        "action": "rule",
+        "pattern": "Dyr",
+        "name": "Hund",
+        "scope": "all",
+        "style": style,
+    }
     client.post("/api/categories/preview", json=plan).raise_for_status()
     assert ledger.ledger()["styles"] == {}
     commit(client, **plan)
@@ -302,14 +478,12 @@ def test_category_style_follows_rename_and_deletion(client):
 def test_restyling_does_not_move_expenses_and_invalidates_previews(client):
     ledger.ingest(record("Netto"), save=True)
     before = ledger.ledger()
-    plan = dict(action="category", category="Groceries", name="Dagligvarer")
+    plan = {"action": "category", "category": "Groceries", "name": "Dagligvarer"}
     token = client.post("/api/categories/preview", json=plan).json()["token"]
     style = {"icon": "Coffee", "color": "#7453c8"}
     assert not commit(client, **plan, style=style)["rows"]
     assert ledger.ledger() == {**before, "styles": {"Groceries": style}}
-    stale = client.post(
-        "/api/categories/confirm", json={"plan": plan, "token": token}
-    )
+    stale = client.post("/api/categories/confirm", json={"plan": plan, "token": token})
     assert stale.status_code == 409
     for invalid in [{"icon": "../coffee"}, {"color": "white"}]:
         response = client.post(
@@ -337,7 +511,10 @@ def test_create_category_during_expense_edit(client):
     assert data["labels"]["Min cykel"] == "Min cykel"
     assert {row["category"] for row in data["rows"]} == {"Min cykel"}
     assert {row["id"]: row["excluded"] for row in data["rows"]} == {1: "Manual", 2: ""}
-    assert ledger.ingest(record("Cykelsmed", "03.03.2026"))["rows"][0]["category"] == "Min cykel"
+    assert (
+        ledger.ingest(record("Cykelsmed", "03.03.2026"))["rows"][0]["category"]
+        == "Min cykel"
+    )
 
 
 def test_rejected_new_category_leaves_expense_and_rules_unchanged(client):

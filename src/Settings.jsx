@@ -172,9 +172,9 @@ export function Settings({ llm, saved }) {
           gemmer ingen ændringer.
         </p>
         <p>
-          Når I bruger chatten, sendes samtalen, forretningsnavne og opsummerede
-          udgifter til den valgte server. Vælg en lokal server, hvis
-          oplysningerne skal blive på hjemmenetværket.
+          Chatten sender samtalen, forretningsnavne, opsummerede udgifter,
+          kategorier og egne regler til den valgte server. Vælg en lokal server,
+          hvis oplysningerne skal blive på hjemmenetværket.
         </p>
         <small>
           Alle med adgang til Fjord kan ændre disse indstillinger. En nøgle gemt

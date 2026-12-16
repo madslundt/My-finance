@@ -35,7 +35,7 @@ Ved opgradering flyttes eventuelle gamle posteringer i kategorien Udlæg til Uka
 - Vælg **Anvend regler på tidligere posteringer** for at køre alle egne regler på én gang. En slettet regel fjerner ingen posteringer. Ændringer af en regel nulstiller heller ikke kategorier for poster, der ikke længere matcher.
 - Serveren simulerer ændringen og ruller simuleringen tilbage. Ved bekræftelse beregner den resultatet igen og sammenligner det med forhåndsvisningen. Hvis de berørte poster eller regler har ændret sig, skal I gennemgå ændringerne igen.
 
-**Spørg Fjord → Kategorier og regler** sender samtalens seneste beskeder, kategorinavne og egne regler til den valgte model. Modellen laver ét forslag ad gangen. For eksempel kan I bede den om at oprette en kategori, omdøbe en eksisterende kategori eller anvende en regel bagud i tid. Tjek især søgetekst, kategori og omfang inden bekræftelse. Modellen kan ikke selv godkende forslaget. MCP-værktøjerne er fortsat skrivebeskyttede.
+I **Spørg Fjord** kan I gå fra spørgsmål om udgifter til at oprette eller omdøbe en kategori, kategorisere køb eller ændre regler i samme samtale. Modellen laver ét forslag ad gangen. Ved en engangsændring kan I vælge datoer, søgetekst og nuværende kategori og eventuelt oprette en ny kategori samtidig. Fjord medtager som udgangspunkt kun medregnede posteringer i den valgte periode. Engangsændringer påvirker hverken regler eller fremtidige importer. Tjek de berørte posteringer, inden I bekræfter. Modellen kan ikke selv godkende forslaget. MCP-værktøjerne er fortsat skrivebeskyttede.
 
 ## Beregninger
 
@@ -49,9 +49,9 @@ Alle beløb i databasen og i rapporterne er hele øre. En positiv værdi er en u
 
 ## Spørg Fjord
 
-[app.py](../app.py) beregner de beløb, modellen får adgang til. En chatforespørgsel indeholder de seneste beskeder, valgte datoer, sammenligninger, månedstal for importerede måneder, kategorier, dækningsoplysninger med kontonavne og højst 220 grupper af forretningsnavne med antal og nettobeløb for de to perioder. De oprindelige bilag sendes ikke til modellen.
+[app.py](../app.py) beregner de beløb, modellen får adgang til. En chatforespørgsel indeholder de seneste beskeder, valgte datoer, sammenligninger, månedstal for importerede måneder, kategorier, egne regler, dækningsoplysninger med kontonavne og højst 220 grupper af forretningsnavne med antal og nettobeløb for de to perioder. De oprindelige bilag sendes ikke til modellen.
 
-Modellen bliver bedt om at bruge referencer som `[F1]`. Serveren erstatter kendte referencer med de beregnede beløb og prøver én gang mere ved visse formateringsfejl. Modellen kan stadig vælge en forkert reference eller tolke data forkert. Kontrollér derfor tallene i overblikket. Fjord gemmer ikke samtalen i databasen. Modelserverens egen logning afhænger af dens opsætning.
+Fjord holder den valgte periode og forrige periode adskilt fra datoerne i de importerede filer. Også når der kun er køb på én dag, gælder hele den valgte periode. Modellen får referencer som `[SELECTED]`, `[PREVIOUS]` og `[F1]`. Serveren erstatter kendte referencer med de valgte datoer eller beregnede beløb og prøver én gang mere ved visse formateringsfejl. Modellen kan stadig vælge en forkert reference eller tolke data forkert. Kontrollér derfor tallene i overblikket. Fjord gemmer ikke samtalen i databasen. Modelserverens egen logning afhænger af dens opsætning.
 
 ## MCP til andre agenter
 

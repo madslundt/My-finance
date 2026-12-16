@@ -85,6 +85,13 @@ function Transactions({ omitted, book, rows, recent, more, edit }) {
   );
 }
 
+function savedCategoryMessage({ name, category }, book) {
+  if (!category) return `Kategorien “${name}” er oprettet.`;
+  const previous = book.labels[category];
+  if (name !== previous) return `“${previous}” er omdøbt til “${name}”.`;
+  return `Udseendet af “${name}” er opdateret.`;
+}
+
 const defaultFilters = {
   search: "",
   category: "",
@@ -101,7 +108,6 @@ function App() {
     [draft, setDraft] = useState(""),
     [busy, setBusy] = useState(false),
     [chatError, setChatError] = useState("");
-  const [manageChat, setManageChat] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [fail, setFail] = useState("");
   const revision = useRef(0);
@@ -224,22 +230,26 @@ function App() {
   }
   const close = () => setDialog(null);
   const upload = () => setDialog("import");
-  function openChat(manage = manageChat) {
+  function openChat() {
     if (!book.llm.configured) return go("Indstillinger");
-    setManageChat(manage);
     setChatOpen(true);
   }
   async function savePlan(count, savedPlan) {
     const summary = describePlan(savedPlan, book);
     await refresh();
-    const text =
-      "Gemt · " +
-      count +
-      (count === 1 ? " postering ændret" : " posteringer ændret");
+    const text = count
+      ? "Gemt · " +
+        count +
+        (count === 1 ? " postering ændret" : " posteringer ændret")
+      : "Gemt";
     if (dialog.chat) {
+      const content =
+        savedPlan.action === "category"
+          ? savedCategoryMessage(savedPlan, book)
+          : text + ". " + summary;
       setMessages((old) => [
-        ...old.slice(0, -1),
-        { role: "assistant", content: text + ". " + summary },
+        ...(old.at(-1)?.proposal === dialog.plan ? old.slice(0, -1) : old),
+        { role: "assistant", content, saved: true },
       ]);
       close();
     } else {
@@ -247,7 +257,7 @@ function App() {
       close();
     }
   }
-  async function send(content, manage = manageChat) {
+  async function send(content) {
     if (!book.llm.configured) return go("Indstillinger");
     if (busy || !content.trim()) return;
     const request = ++chatRevision.current;
@@ -261,12 +271,9 @@ function App() {
         ...periodParams(period),
         base_url: book.llm.base_url,
         model: book.llm.model,
-        manage,
-        messages: next.slice(-11).map(({ role, content, proposal }) => ({
+        messages: next.slice(-11).map(({ role, content, summary }) => ({
           role,
-          content: proposal
-            ? content + " " + describePlan(proposal, book)
-            : content,
+          content: summary ? content + " " + summary : content,
         })),
       });
       if (request !== chatRevision.current) return;
@@ -366,7 +373,7 @@ function App() {
             openCategory={(category) =>
               openAllDates({ category, status: "Alle poster" })
             }
-            ask={() => openChat(true)}
+            ask={openChat}
           />
         ) : settings ? (
           <Settings
@@ -383,8 +390,8 @@ function App() {
             openCategory={(category) => go("Posteringer", { category })}
             ask={(q) => {
               if (!book.llm.configured) return go("Indstillinger");
-              openChat(false);
-              send(q, false);
+              openChat();
+              send(q);
             }}
           >
             {table}
@@ -469,12 +476,11 @@ function App() {
       )}
       <ChatDock
         open={chatOpen && book.llm.configured}
-        onOpen={() => openChat()}
+        onOpen={openChat}
         onMinimize={() => setChatOpen(false)}
         onNewChat={clearChat}
       >
         <Chat
-          {...{ manageChat, setManageChat }}
           review={(plan) => setDialog({ plan, chat: true })}
           llm={book.llm}
           periodName={periodLabel(period)}

@@ -30,13 +30,13 @@ Under **Kategorier** kan I oprette og omdøbe kategorier, flytte poster fra en k
 
 Markér **Udelad fra udgifter** på fx udlæg, eller vælg samme handling i en regel. Kategorien bevares. **Vis alle udeladte** under **Posteringer** eller **Kategorier** viser dem på tværs af datoer og konti. Fjern markeringen på en postering for at medregne den igen.
 
-I **Spørg Fjord → Kategorier og regler** kan I fx skrive “Opret en regel, så beskrivelser med Dyrlæge får den nye kategori Kæledyr. Medtag også tidligere køb.” Ret eventuelt forslaget, og bekræft det i webappen. Chatten gemmer aldrig ændringer på egen hånd.
+I **Spørg Fjord** kan I spørge om udgifter, oprette og redigere kategorier og kategorisere posteringer i samme samtale. Prøv fx “Hvilke køb mangler en kategori?” og derefter “Flyt købene hos Dyrlæge Vest til en ny kategori Kæledyr”. Det gælder som udgangspunkt kun den valgte periode. Bed om en regel, hvis kategorien også skal bruges ved fremtidige importer. Vælg **Gennemgå forslag**, ret eventuelt forslaget, og bekræft ændringerne.
 
 ## Valgfri sprogmodel og MCP
 
 Under **Indstillinger** kan I angive API-adresse, modelnavn og eventuel nøgle til en server, der understøtter OpenAI Chat Completions. Vælg **Test forbindelse** og derefter **Gem indstillinger**. I kan nu bruge **Spørg Fjord** om udgifterne i den valgte periode. Import, grafer, sammenligninger og det første spareforslag virker uden en model.
 
-Chat sender samtalen og udvalgte forbrugsdata til den valgte modelserver. Vælg en lokal server, hvis oplysningerne skal blive på hjemmenetværket. Under **Indstillinger → Brug jeres egen chatbot med MCP** kan I kopiere adressen og et [eksempel på MCP-konfigurationen](mcp.example.json) til en betroet chatbot.
+Chatten sender samtalen, kategorier, egne regler og udvalgte forbrugsdata til den valgte modelserver. Vælg en lokal server, hvis oplysningerne skal blive på hjemmenetværket. Under **Indstillinger → Brug jeres egen chatbot med MCP** kan I kopiere adressen og et [eksempel på MCP-konfigurationen](mcp.example.json) til en betroet chatbot.
 
 ## Dokumentation
 

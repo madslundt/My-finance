@@ -161,7 +161,7 @@ export function Dialog({ title, close, children, variant = "" }) {
 }
 
 const labels = {
-  Outlay: "Udlæg",
+  Rule: "Automatisk regel",
   "Card repayment": "Betaling af kreditkort",
   Transfer: "Overførsel",
   Manual: "Manuelt fravalgt",

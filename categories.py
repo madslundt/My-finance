@@ -25,35 +25,48 @@ DEFAULTS = {
     "Education": "Uddannelse",
     "Gifts": "Gaver",
     "Other": "Andet",
-    "Udlæg": "Udlæg",
     "Uncategorised": "Ukategoriseret",
 }
 
 
+EXCLUSION_NAMES = {"udlæg", "udelad fra udgifter"}
+
+
 def initialize(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
         return
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version >= 3:
             return
-        if db.execute("PRAGMA user_version").fetchone()[0] == 1:
-            db.execute("INSERT OR IGNORE INTO categories VALUES('Udlæg','Udlæg')")
-            db.execute("PRAGMA user_version=2")
-            return
-        db.execute("CREATE TABLE categories(key TEXT PRIMARY KEY, label TEXT NOT NULL)")
-        db.executemany("INSERT INTO categories VALUES(?,?)", DEFAULTS.items())
+        if version == 0:
+            db.execute(
+                "CREATE TABLE categories(key TEXT PRIMARY KEY, label TEXT NOT NULL)"
+            )
+            db.executemany("INSERT INTO categories VALUES(?,?)", DEFAULTS.items())
+        else:
+            db.execute("ALTER TABLE match_rules RENAME TO old_rules")
+        # A NULL target means exclusion. It never replaces the expense category.
         db.execute("""CREATE TABLE match_rules(
           id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, pattern TEXT NOT NULL,
-          category TEXT NOT NULL REFERENCES categories(key) ON UPDATE CASCADE)""")
-        if db.execute(
+          category TEXT REFERENCES categories(key) ON UPDATE CASCADE)""")
+        if version:
+            db.execute("""INSERT INTO match_rules(id,kind,pattern,category)
+                SELECT id,kind,pattern,NULLIF(category,'Udlæg') FROM old_rules""")
+            db.execute("DROP TABLE old_rules")
+            db.execute("""UPDATE expenses SET category='Uncategorised',
+                  excluded=CASE WHEN excluded='' THEN 'Manual' ELSE excluded END
+                  WHERE category='Udlæg'""")
+            db.execute("DELETE FROM categories WHERE key='Udlæg'")
+        elif db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rules'"
         ).fetchone():
             db.execute(
                 "INSERT INTO match_rules(kind,pattern,category) SELECT 'exact',merchant,category FROM rules"
             )
             db.execute("DROP TABLE rules")
-        db.execute("PRAGMA user_version=2")
+        db.execute("PRAGMA user_version=3")
 
 
 def labels(db):
@@ -69,7 +82,12 @@ def prioritized(rules):
 
 
 def get_rules(db):
-    return prioritized([dict(row) for row in db.execute("SELECT * FROM match_rules")])
+    return prioritized(
+        [
+            dict(row, exclude=row["category"] is None, category=row["category"] or "")
+            for row in db.execute("SELECT * FROM match_rules")
+        ]
+    )
 
 
 def matching_rule(merchant, rules):
@@ -111,6 +129,7 @@ class Plan(BaseModel):
     category: str = Field("", max_length=60)
     name: str = Field("", max_length=60)
     replacement: str = Field("", max_length=60)
+    exclude: bool = False
     rule_id: int = Field(0, ge=0)
     kind: Literal["contains", "exact", "prefix", "suffix"] = "contains"
     pattern: str = Field("", max_length=500)
@@ -123,6 +142,8 @@ class Plan(BaseModel):
 
 
 def validate_name(name, catalog, current=""):
+    if name.casefold() in EXCLUSION_NAMES:
+        raise ValueError("Brug Udelad fra udgifter på en postering eller i en regel.")
     if not name or not name.isprintable():
         raise ValueError("Skriv et gyldigt kategorinavn.")
     if any(
@@ -137,7 +158,7 @@ def edit_catalog(db, plan, catalog):
     key = plan.category
     if key and key not in catalog:
         raise ValueError("Kategorien findes ikke længere.")
-    if key in ("Uncategorised", "Udlæg"):
+    if key == "Uncategorised":
         raise ValueError(f"{DEFAULTS[key]} er en fast kategori.")
     if plan.action == "delete_category":
         if key in DEFAULTS or not key:
@@ -178,13 +199,22 @@ def edit_rule(db, plan, catalog, rules):
         for r in rules
     ):
         raise ValueError("Reglen findes allerede. Redigér den eksisterende regel.")
-    if plan.name:
+    if plan.exclude:
+        if plan.category or plan.name:
+            raise ValueError(
+                "En regel kan enten tildele en kategori eller udelade posteringen."
+            )
+    elif plan.name:
         if plan.category:
             raise ValueError("Vælg enten en eksisterende eller en ny kategori.")
         edit_catalog(db, Plan(action="category", name=plan.name), catalog)
     elif plan.category not in catalog:
         raise ValueError("Vælg en kategori.")
-    params = (plan.kind, plan.pattern, plan.name or plan.category)
+    params = (
+        plan.kind,
+        plan.pattern,
+        None if plan.exclude else plan.name or plan.category,
+    )
     if plan.rule_id:
         db.execute(
             "UPDATE match_rules SET kind=?,pattern=?,category=? WHERE id=?",
@@ -236,7 +266,11 @@ def execute_plan(db, plan, token=None):
                 continue
             if plan.scope == "uncategorized" and row["category"] != "Uncategorised":
                 continue
-            changes.append(dict(row, target=winner["category"]))
+            if winner["exclude"]:
+                if not row["excluded"]:
+                    changes.append(dict(row, target=row["category"], exclude=True))
+            else:
+                changes.append(dict(row, target=winner["category"]))
     after = labels(db)
     signature = json.dumps(
         [plan.model_dump(), before, rules, changes, matches], sort_keys=True
@@ -249,6 +283,10 @@ def execute_plan(db, plan, token=None):
             raise StalePreview(
                 "Regnskabet eller reglerne er ændret. Gennemgå ændringerne igen."
             )
+        db.executemany(
+            "UPDATE expenses SET excluded='Rule' WHERE id=?",
+            [(c["id"],) for c in changes if c.get("exclude")],
+        )
         db.executemany(
             "UPDATE expenses SET category=? WHERE id=?",
             [(c["target"], c["id"]) for c in changes if c["target"] != c["category"]],
@@ -269,7 +307,7 @@ Rename: {"action":"category","category":"Kæledyr","name":"Hund"}
 Delete a custom category, reassigning its transactions and rules: {"action":"delete_category","category":"Hund","replacement":"Andet"}
 Create a rule targeting an existing category: {"action":"rule","kind":"contains","pattern":"Netto","category":"Dagligvarer","scope":"future"}
 Create a rule and a NEW category together: {"action":"rule","kind":"prefix","pattern":"DYRLÆGE","name":"Kæledyr","scope":"all"}
-Udlæg is a fixed category for outlays on behalf of others. It excludes transactions from all spending calculations. Do not rename or delete Udlæg or Ukategoriseret. For an existing category use category exactly as displayed in DATA. For a NEW category use name only. Match kind is contains by default, or prefix, suffix, exact. Scope is future by default, all if asked to apply to existing transactions too, uncategorized for existing uncategorized only. All rules apply to future imports. To edit or apply one existing rule, send action rule with its rule_id, pattern, kind, category and scope.
+Udlæg and Udelad fra udgifter mean exclude from spending, never create a category. To exclude, omit category and name. Example: {"action":"rule","exclude":true,"kind":"contains","pattern":"Firma","scope":"all"}. Do not rename or delete Ukategoriseret. For an existing category use category exactly as displayed in DATA. For a NEW category use name only. Match kind is contains by default, or prefix, suffix, exact. Scope is future by default, all if asked to apply to existing transactions too, uncategorized for existing uncategorized only. All rules apply to future imports. To edit or apply one existing rule, send action rule with its rule_id, pattern, kind, category and scope.
 Delete rule: {"action":"delete_rule","rule_id":1}
 Apply all saved rules to existing transactions: {"action":"apply_all","scope":"uncategorized"}
 If ambiguous, unsupported, or requesting multiple changes, ask a short question in Danish using {"question":"..."}. Never claim a change was saved.
@@ -281,7 +319,7 @@ def draft_change(conn, messages, catalog, rules):
     # The model sees rule definitions and labels, never a confirmation token.
     data = {
         "categories": list(catalog.values()),
-        "rules": [dict(r, category=catalog[r["category"]]) for r in rules],
+        "rules": [dict(r, category=catalog.get(r["category"], "")) for r in rules],
     }
     system = DRAFT_PROMPT + json.dumps(data, ensure_ascii=False)
     raw = conn.complete([{"role": "system", "content": system}, *messages])
@@ -294,6 +332,17 @@ def draft_change(conn, messages, catalog, rules):
         if set(draft) == {"question"} and isinstance(draft["question"], str):
             return {"answer": draft["question"][:500]}
         plan = Plan.model_validate(draft)
+        if plan.action == "rule" and (
+            plan.exclude
+            or plan.name.casefold() in EXCLUSION_NAMES
+            or plan.category.casefold() in EXCLUSION_NAMES
+        ):
+            plan.exclude = True
+            plan.category = plan.name = ""
+        if plan.action == "category" and plan.name.casefold() in EXCLUSION_NAMES:
+            return {
+                "answer": "Udlæg håndteres med Udelad fra udgifter. Hvilken tekst skal reglen lede efter?"
+            }
         keys = {
             k.casefold(): key for key, label in catalog.items() for k in (key, label)
         }

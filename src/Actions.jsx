@@ -262,7 +262,7 @@ export function UploadDialog({ book, close, refresh }) {
                     preview.added - preview.excluded,
                   ],
                   ["Heraf tilbagebetalinger på kortet", preview.refunds],
-                  ["Fravalgt til gennemgang", preview.excluded],
+                  ["Udeladt fra udgifter", preview.excluded],
                   ["Øvrige poster sprunget over", preview.skipped],
                   ["Dubletter sprunget over", preview.duplicates],
                   ["Nettoudgifter", money(preview.total, true)],
@@ -343,7 +343,7 @@ export function ImportList({ book, refresh, openBatch, upload }) {
               </small>
             </span>
             <span>
-              {i.n - i.excluded} medregnet · {i.excluded} fravalgt
+              {i.n - i.excluded} medregnet · {i.excluded} udeladt
               <small>
                 {i.skipped} sprunget over · {i.duplicates} dubletter
               </small>
@@ -384,9 +384,7 @@ export function ImportList({ book, refresh, openBatch, upload }) {
 
 export function Edit({ entry, book, close, refresh }) {
   const [category, setCategory] = useState(entry.category),
-    [exclude, setExclude] = useState(
-      !!entry.excluded && entry.excluded !== "Outlay",
-    ),
+    [exclude, setExclude] = useState(!!entry.excluded),
     [remember, setRemember] = useState(false),
     [error, setError] = useState("");
   async function submit() {
@@ -433,17 +431,15 @@ export function Edit({ entry, book, close, refresh }) {
       <label className="check">
         <input
           type="checkbox"
-          checked={exclude || category === "Udlæg"}
-          disabled={category === "Udlæg"}
+          checked={exclude}
           onChange={(e) => setExclude(e.target.checked)}
         />
-        {category === "Udlæg"
-          ? "Udlæg tæller ikke med i udgifterne"
-          : "Udelad fra udgifter" +
-            (entry.excluded && entry.excluded !== "Outlay"
-              ? " · " + da(entry.excluded)
-              : "")}
+        Udelad fra udgifter {entry.excluded ? " · " + da(entry.excluded) : ""}
       </label>
+      <small>
+        Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
+        posteringen igen.
+      </small>
       <button className="dark block" onClick={submit}>
         Gem ændringer
       </button>

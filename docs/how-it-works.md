@@ -18,9 +18,13 @@ Fjernes en import, forsvinder dens posteringer og individuelle rettelser. Gemte 
 
 ## Kategorier og regler
 
-**Ny kategori** opretter en kategori for hele husstanden. Standardkategorier kan omdøbes, bortset fra **Ukategoriseret** og **Udlæg**. Kun egne kategorier kan slettes. I skal vælge, hvor tilknyttede posteringer og regler skal flyttes hen. En navneændring slår igennem i hele historikken.
+**Ny kategori** opretter en kategori for hele husstanden. Standardkategorier kan omdøbes, bortset fra **Ukategoriseret**. Kun egne kategorier kan slettes. I skal vælge, hvor tilknyttede posteringer og regler skal flyttes hen. En navneændring slår igennem i hele historikken.
 
-**Udlæg** udelades automatisk fra forbrug, gennemsnit, median, grafer, spareforslag, filsummer, chatberegninger og MCP. Når I vælger kategorien i **Posteringer**, skifter statusfilteret til **Fravalgt**. Flyttes en post til en anden kategori, tæller den igen, medmindre den er fravalgt særskilt. Reglen gælder uanset om kategorien blev valgt manuelt eller automatisk. Tilbagebetalinger af udlæg skal ikke importeres som indtægt.
+**Udelad fra udgifter** er en status, som bruges til fx udlæg. Kategorien bevares. Udeladte poster indgår hverken i forbrug, gennemsnit, median, grafer, spareforslag, filsummer, chatberegninger eller MCP. Vælg **Vis alle udeladte** under **Kategorier** eller **Posteringer** for at se alle datoer og konti. Det omfatter også automatiske udeladelser som kortbetalinger og overførsler. Søg, vælg kategori eller afgræns perioden efter behov. Fjern markeringen og gem for at medregne en postering igen.
+
+Vælg handlingen **Udelad fra udgifter** i en regel, eller bed chatten om fx “Udelad posteringer med teksten Firmaudlæg, også tidligere køb”. Sletning af reglen ændrer ikke tidligere udeladelser. Hvis en regel anvendes på hele historikken igen, kan tidligere genaktiverede poster blive udeladt igen.
+
+Ved opgradering flyttes eventuelle gamle posteringer i kategorien Udlæg til Ukategoriseret med markeringen Udelad fra udgifter. Tidligere regler for Udlæg bliver til regler, der udelader posteringer.
 
 **Ny regel** matcher bogstavelig tekst i hele den gemte beskrivelse uanset store og små bogstaver. Vælg mellem præcis tekst, indeholder, starter med og slutter med. En regel kan også oprette en kategori i samme arbejdsgang. Reglerne står i prioritetsrækkefølge. Præcis tekst kommer først, derefter længste søgetekst, derefter senest oprettede regel. Kun den første passende regel anvendes. Egne regler går foran indbyggede kategoriforslag. Når I gemmer en kategori for alle ens beskrivelser fra en postering, oprettes eller opdateres en regel med præcis tekst.
 

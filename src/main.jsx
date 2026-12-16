@@ -27,7 +27,7 @@ import {
 import { Overview } from "./Overview";
 import { Edit, ImportList, UploadDialog, Chat } from "./Actions";
 
-function Transactions({ labels, rows, recent, more, edit, report }) {
+function Transactions({ omitted, labels, rows, recent, more, edit, report }) {
   const [limit, setLimit] = useState(60);
   const colors = Object.keys(report?.categories || {});
   return (
@@ -36,11 +36,18 @@ function Transactions({ labels, rows, recent, more, edit, report }) {
         <h2>
           {recent
             ? "Seneste posteringer"
-            : rows.length + (rows.length === 1 ? " postering" : " posteringer")}
+            : rows.length +
+              (omitted
+                ? rows.length === 1
+                  ? " udeladt postering"
+                  : " udeladte posteringer"
+                : rows.length === 1
+                  ? " postering"
+                  : " posteringer")}
         </h2>
         {recent ? (
           <More onClick={more} />
-        ) : (
+        ) : omitted ? null : (
           <b>{money(sum(rows.filter((r) => !r.excluded)), true)}</b>
         )}
       </div>
@@ -66,7 +73,7 @@ function Transactions({ labels, rows, recent, more, edit, report }) {
                 {!recent && (
                   <small>
                     {r.account}
-                    {r.excluded ? " · Fravalgt · " + da(r.excluded) : ""}
+                    {r.excluded ? " · Udeladt · " + da(r.excluded) : ""}
                   </small>
                 )}
               </span>
@@ -201,9 +208,14 @@ function App() {
       (!filters.batch || r.batch === +filters.batch) &&
       (!filters.category || r.category === filters.category) &&
       (filters.status === "Alle poster" ||
-        (filters.status === "Fravalgt") === Boolean(r.excluded)) &&
+        (filters.status === "Udeladt") === Boolean(r.excluded)) &&
       r.merchant.toLowerCase().includes(filters.search.toLowerCase().trim()),
   );
+  const excludedCount = book.rows.filter((r) => r.excluded).length;
+  async function showExcluded() {
+    await changePeriod(wholePeriod(book.rows));
+    go("Posteringer", { status: "Udeladt" });
+  }
   const setFilter = (patch) => setFilters((f) => ({ ...f, ...patch }));
   async function changePeriod(next) {
     try {
@@ -286,6 +298,7 @@ function App() {
   const table = (
     <Transactions
       {...{ rows, report }}
+      omitted={!overview && filters.status === "Udeladt"}
       labels={book.labels}
       recent={overview}
       more={() => go("Posteringer")}
@@ -355,6 +368,7 @@ function App() {
         </div>
         {organize ? (
           <Categories
+            {...{ showExcluded, excludedCount }}
             book={book}
             open={(plan) => setDialog({ plan })}
             ask={() => openChat(true)}
@@ -383,6 +397,15 @@ function App() {
           </Overview>
         ) : transactions ? (
           <>
+            <div className="section omittedAccess">
+              <small>
+                Udlæg og andre udeladte posteringer tæller ikke med i
+                udgifterne.
+              </small>
+              <button className="plain more" onClick={showExcluded}>
+                Vis alle udeladte ({excludedCount})
+              </button>
+            </div>
             <div className="filters">
               <div>
                 <Search size={18} />
@@ -396,16 +419,7 @@ function App() {
               <select
                 aria-label="Kategori"
                 value={filters.category}
-                onChange={(e) =>
-                  setFilter({
-                    category: e.target.value,
-                    ...(e.target.value === "Udlæg"
-                      ? { status: "Fravalgt" }
-                      : filters.category === "Udlæg"
-                        ? { status: "Medregnet" }
-                        : {}),
-                  })
-                }
+                onChange={(e) => setFilter({ category: e.target.value })}
               >
                 <option value="">Alle kategorier</option>
                 {book.categories.map((c) => (
@@ -431,16 +445,19 @@ function App() {
                 value={filters.status}
                 onChange={(e) => setFilter({ status: e.target.value })}
               >
-                {["Medregnet", "Fravalgt", "Alle poster"].map((v) => (
+                {["Medregnet", "Udeladt", "Alle poster"].map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
             </div>
-            {filters.status !== "Medregnet" && (
+            {filters.status === "Udeladt" && (
               <small>
-                Summen omfatter kun medregnede posteringer. Udlæg og andre
-                fravalgte poster er udeladt.
+                Åbn en postering, og fjern markeringen i “Udelad fra udgifter”
+                for at medregne den igen.
               </small>
+            )}
+            {filters.status === "Alle poster" && (
+              <small>Summen omfatter kun medregnede posteringer.</small>
             )}
             {table}
           </>

@@ -48,7 +48,7 @@ function RuleActions({ item, edit, remove }) {
     </div>
   );
 }
-export function Categories({ book, open, ask }) {
+export function Categories({ book, open, ask, showExcluded, excludedCount }) {
   const [query, setQuery] = useState("");
   const { rules, categories, labels, rows } = book;
   const example = categories.find((k) => labels[k].toLowerCase() === "kæledyr");
@@ -71,8 +71,8 @@ export function Categories({ book, open, ask }) {
           </button>
         </div>
         <p>
-          Vælg en tekst i posteringens beskrivelse og den kategori, Fjord skal
-          bruge ved import.
+          Brug teksten i beskrivelsen til at tildele en kategori eller udelade
+          posteringen fra udgifterne.
         </p>
         {rules.length === 0 ? (
           <div className="ruleExample">
@@ -100,7 +100,9 @@ export function Categories({ book, open, ask }) {
               <div className="manageRow" key={r.id}>
                 <div>
                   <b>{describe(r)}</b>
-                  <small>→ {labels[r.category]}</small>
+                  <small>
+                    → {r.exclude ? "Udelad fra udgifter" : labels[r.category]}
+                  </small>
                 </div>
                 <RuleActions
                   item={"regel for " + r.pattern}
@@ -109,6 +111,7 @@ export function Categories({ book, open, ask }) {
                       action: "rule",
                       rule_id: r.id,
                       category: r.category,
+                      exclude: r.exclude,
                       pattern: r.pattern,
                       kind: r.kind,
                     })
@@ -149,7 +152,20 @@ export function Categories({ book, open, ask }) {
             Ny kategori
           </button>
         </div>
-        <p>Antal posteringer for alle datoer, også fravalgte.</p>
+        <div className="omittedPanel">
+          <b>Udelad fra udgifter</b>
+          <small>
+            Udlæg og andre udeladte posteringer beholder deres kategori.
+          </small>
+          <button
+            className="plain more"
+            disabled={!excludedCount}
+            onClick={showExcluded}
+          >
+            Vis alle udeladte ({excludedCount}) <ArrowRight size={16} />
+          </button>
+        </div>
+        <p>Antal posteringer for alle datoer, også udeladte.</p>
         <input
           type="search"
           aria-label="Søg i kategorier"
@@ -167,16 +183,12 @@ export function Categories({ book, open, ask }) {
               <div>
                 <b>{labels[key]}</b>
                 <small>
-                  {key === "Udlæg"
-                    ? "Tæller ikke med i udgifter"
-                    : isDefault(book, key)
-                      ? "Standard"
-                      : "Egen kategori"}{" "}
-                  · {counts.get(key) || 0}{" "}
+                  {isDefault(book, key) ? "Standard" : "Egen kategori"} ·{" "}
+                  {counts.get(key) || 0}{" "}
                   {counts.get(key) === 1 ? "postering" : "posteringer"}
                 </small>
               </div>
-              {key !== "Uncategorised" && key !== "Udlæg" && (
+              {key !== "Uncategorised" && (
                 <RuleActions
                   item={labels[key]}
                   edit={() =>
@@ -251,7 +263,7 @@ export function describePlan(p, book) {
       return (
         describe(p) +
         " → " +
-        (p.name || label) +
+        (p.exclude ? "Udelad fra udgifter" : p.name || label) +
         " · " +
         scopes[p.scope || "future"]
       );
@@ -264,15 +276,10 @@ function Impact({ summary, plan, book }) {
   return (
     <div className="impact">
       <p>{describePlan(plan, book)}</p>
-      {(plan.category === "Udlæg" ||
-        plan.replacement === "Udlæg" ||
-        rows.some((r) => r.target === "Udlæg")) && (
-        <p>Udlæg tæller ikke med i udgifterne.</p>
-      )}
-      {rows.some((r) => r.category === "Udlæg" && !r.excluded) && (
+      {(plan.exclude || rows.some((r) => r.exclude)) && (
         <p>
-          Posteringer flyttet fra Udlæg tæller med igen, medmindre de er
-          fravalgt særskilt.
+          Udeladte posteringer beholder deres kategori og tæller ikke med i
+          udgifterne.
         </p>
       )}
       {plan.name && plan.action === "rule" && (
@@ -300,10 +307,11 @@ function Impact({ summary, plan, book }) {
                   {r.merchant}
                   <small>
                     {shortDate(r.day)}
-                    {r.excluded ? " · Fravalgt" : ""}
+                    {r.excluded ? " · Udeladt" : ""}
                   </small>
                   <small>
-                    {before[r.category]} → {after[r.target]}
+                    {before[r.category]} →{" "}
+                    {r.exclude ? "Udelad fra udgifter" : after[r.target]}
                   </small>
                 </span>
                 <b>{money(r.cents, true)}</b>
@@ -325,6 +333,7 @@ export function ManageDialog({ initial, book, close, complete }) {
   const [plan, setPlan] = useState({
     category: "",
     pattern: "",
+    exclude: false,
     name: "",
     kind: "contains",
     scope: "future",
@@ -349,7 +358,8 @@ export function ManageDialog({ initial, book, close, complete }) {
   const rule = plan.action === "rule";
   const applyAll = plan.action === "apply_all";
   const invalid =
-    (rule && (!plan.pattern.trim() || (!create && !plan.category))) ||
+    (rule &&
+      (!plan.pattern.trim() || (!plan.exclude && !create && !plan.category))) ||
     ((plan.action === "category" || (rule && create)) && !plan.name.trim()) ||
     (plan.rule_id && !old);
   async function submit() {
@@ -380,7 +390,8 @@ export function ManageDialog({ initial, book, close, complete }) {
       {old && (
         <div className="oldRule">
           <small>Nuværende regel</small>
-          {describe(old)} → {book.labels[old.category]}
+          {describe(old)} →{" "}
+          {old.exclude ? "Udelad fra udgifter" : book.labels[old.category]}
         </div>
       )}
       {preview ? (
@@ -412,27 +423,51 @@ export function ManageDialog({ initial, book, close, complete }) {
                 />
               </label>
               <label>
-                Kategori
+                Handling
                 <select
-                  value={create ? createValue : plan.category}
+                  value={plan.exclude ? "exclude" : "assign"}
                   onChange={(e) => {
-                    setCreate(e.target.value === createValue);
+                    setCreate(false);
                     patch({
-                      category:
-                        e.target.value === createValue ? "" : e.target.value,
+                      exclude: e.target.value === "exclude",
+                      category: "",
                       name: "",
                     });
                   }}
                 >
-                  {!create && !plan.category && (
-                    <option value="" disabled>
-                      Vælg kategori
-                    </option>
-                  )}
-                  {options}
-                  <option value={createValue}>+ Opret ny kategori</option>
+                  <option value="assign">Tildel kategori</option>
+                  <option value="exclude">Udelad fra udgifter</option>
                 </select>
               </label>
+              {plan.exclude ? (
+                <small>
+                  Brug dette til fx udlæg. Posteringerne beholder deres
+                  kategori.
+                </small>
+              ) : (
+                <label>
+                  Kategori
+                  <select
+                    value={create ? createValue : plan.category}
+                    onChange={(e) => {
+                      setCreate(e.target.value === createValue);
+                      patch({
+                        category:
+                          e.target.value === createValue ? "" : e.target.value,
+                        name: "",
+                      });
+                    }}
+                  >
+                    {!create && !plan.category && (
+                      <option value="" disabled>
+                        Vælg kategori
+                      </option>
+                    )}
+                    {options}
+                    <option value={createValue}>+ Opret ny kategori</option>
+                  </select>
+                </label>
+              )}
             </>
           )}
           {plan.action === "category" && plan.category && (
@@ -468,8 +503,8 @@ export function ManageDialog({ initial, book, close, complete }) {
           )}
           {plan.action === "delete_rule" && (
             <p>
-              Reglen fjernes fra fremtidige importer. Allerede tildelte
-              kategorier bevares.
+              Reglen fjernes fra fremtidige importer. Tidligere kategorier og
+              udeladelser bevares.
             </p>
           )}
           {(rule || applyAll) && (
@@ -492,8 +527,9 @@ export function ManageDialog({ initial, book, close, complete }) {
               <small>
                 {plan.scope === "future"
                   ? "Eksisterende posteringer beholder deres kategori."
-                  : "Alle datoer og konti er med, også fravalgte poster."}{" "}
+                  : "Alle datoer og konti er med, også udeladte poster."}{" "}
                 {plan.scope === "all" &&
+                  !plan.exclude &&
                   "Manuelle kategorier kan blive overskrevet."}
               </small>
             </>

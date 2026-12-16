@@ -1728,3 +1728,8 @@ dialog[open] .inside > .block.dark {
     font-size: 12px;
   }
 }
+
+.omittedAccess{gap:10px;flex-wrap:wrap}
+.omittedAccess button.more,.omittedPanel button.more{color:#185bcc;font-size:14px}
+.omittedPanel{border-radius:12px;padding:16px;background:#f3f0ec;margin-top:18px}
+.omittedPanel small{margin:5px 0 10px}

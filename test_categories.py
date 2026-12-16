@@ -186,11 +186,12 @@ def test_outlays_do_not_count_in_costs(client):
     ledger.ingest(record("Firma"), save=True)
     ledger.ingest(record("Netto"), save=True)
     ledger.ingest(record("Firma", "01.02.2026"), save=True)
-    commit(client, action="rule", pattern="Firma", category="Udlæg", scope="all")
+    commit(client, action="rule", pattern="Firma", exclude=True, scope="all")
     feb = ledger.report("2026-02")
     mar = ledger.report("2026-03")
     assert feb["total"] == 0 and mar["last"] is None
     assert mar["total"] == mar["average"] == mar["median"] == 2750
+    assert "Udlæg" not in ledger.ledger()["categories"]
     assert "Udlæg" not in mar["categories"]
     assert spending_months() == {"2026-03": 2750}
     assert find_expenses("2026-03")["count"] == 1
@@ -198,7 +199,7 @@ def test_outlays_do_not_count_in_costs(client):
     facts, _ = context("2026-03-01", "2026-03-31", "2026-02-01")
     assert "Firma" not in str(facts["merchants"])
     future = record("Firma", "01.04.2026")
-    assert ledger.ingest(future)["rows"][0]["excluded"] == "Outlay"
+    assert ledger.ingest(future)["rows"][0]["excluded"] == "Rule"
     saved = ledger.ingest(future, save=True)
     assert saved["total"] == 0 and saved["excluded"] == 1
     book = ledger.ledger()
@@ -208,7 +209,7 @@ def test_outlays_do_not_count_in_costs(client):
     ).is_success
     assert ledger.report("2026-03")["total"] == 5500
     assert client.patch(
-        "/api/expense/1", json={"category": "Udlæg", "exclude": False}
+        "/api/expense/1", json={"category": "Travel", "exclude": True}
     ).is_success
     assert ledger.report("2026-03")["total"] == 2750
     assert (
@@ -223,7 +224,7 @@ def test_outlays_do_not_count_in_costs(client):
 def test_outlay_rule_keeps_manual_exclusion(client):
     ledger.ingest(record("Kiosk"), save=True)
     client.patch("/api/expense/1", json={"category": "Other", "exclude": True})
-    commit(client, action="rule", pattern="Kiosk", category="Udlæg", scope="all")
+    commit(client, action="rule", pattern="Kiosk", exclude=True, scope="all")
     commit(
         client,
         action="rule",
@@ -233,4 +234,51 @@ def test_outlay_rule_keeps_manual_exclusion(client):
         scope="all",
     )
     assert ledger.ledger()["rows"][0]["excluded"] == "Manual"
+    assert ledger.report("2026-03")["total"] == 0
+
+
+def test_exclude_rule_and_chat_keep_original_category(client, monkeypatch):
+    from categories import draft_change
+    from model_config import Connection
+
+    monkeypatch.setattr(
+        "model_config.Connection.complete",
+        lambda *_: (
+            '{"action":"rule","category":"Udlæg","pattern":"Netto","scope":"all"}'
+        ),
+    )
+    ledger.ingest(record("Netto"), save=True)
+    plan = draft_change(Connection("", ""), [], DEFAULTS, [])["proposal"]
+    assert plan["exclude"] and not plan["category"]
+    preview = commit(client, **plan)
+    assert preview["rows"][0]["exclude"]
+    row = ledger.ledger()["rows"][0]
+    assert row["category"] == "Groceries" and row["excluded"] == "Rule"
+    new = ledger.ingest(record("Netto Vest"))["rows"][0]
+    assert new["category"] == "Groceries" and new["excluded"] == "Rule"
+    for reserved in ("udlæg", "Udelad fra udgifter"):
+        assert (
+            client.post(
+                "/api/categories/preview", json={"action": "category", "name": reserved}
+            ).status_code
+            == 422
+        )
+    client.patch("/api/expense/1", json={"category": "Groceries", "exclude": False})
+    assert ledger.report("2026-03")["total"] == 2750
+
+
+def test_outlay_migration(client, tmp_path):
+    ledger.ingest(record("Netto"), save=True)
+    with sqlite3.connect(tmp_path / "fjord.sqlite") as db:
+        db.execute("INSERT INTO categories VALUES('Udlæg','Udlæg')")
+        db.execute("UPDATE expenses SET category='Udlæg'")
+        db.execute(
+            "INSERT INTO match_rules(kind,pattern,category) VALUES('exact','Netto','Udlæg')"
+        )
+        db.execute("PRAGMA user_version=2")
+    result = ledger.ledger()
+    assert "Udlæg" not in result["categories"]
+    assert result["rows"][0]["excluded"] == "Manual"
+    assert result["rows"][0]["category"] == "Uncategorised"
+    assert result["rules"][0]["exclude"]
     assert ledger.report("2026-03")["total"] == 0

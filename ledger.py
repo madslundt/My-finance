@@ -227,14 +227,6 @@ def ingest_statements(statements, save=False):
         ]
 
 
-def mark_outlays(rows):
-    # Derive this flag for presentation only. Keep other exclusions independent
-    # so moving a purchase back out of Udlæg restores its preceding status.
-    for row in rows:
-        if row["category"] == "Udlæg" and not row["excluded"]:
-            row["excluded"] = "Outlay"
-
-
 def _apply_statement(db, statement, save, rules, pending):
     source, account, file_hash, rows, skipped, start, end = statement
     seen = Counter()
@@ -253,7 +245,10 @@ def _apply_statement(db, statement, save, rules, pending):
             ).fetchone()
         ):
             if rule := matching_rule(merchant, rules):
-                r["category"] = rule["category"]
+                if rule["exclude"]:
+                    r["excluded"] = r["excluded"] or "Rule"
+                else:
+                    r["category"] = rule["category"]
             pending.add(fp)
             new.append(dict(r, fp=fp))
     dup = len(rows) - len(new)
@@ -266,7 +261,6 @@ def _apply_statement(db, statement, save, rules, pending):
             "INSERT INTO expenses(batch,fingerprint,day,merchant,cents,category,excluded) VALUES(:batch,:fp,:day,:merchant,:cents,:category,:excluded)",
             [dict(r, batch=batch) for r in new],
         )
-    mark_outlays(new)
     return {
         "account": account,
         "source": source,
@@ -292,8 +286,8 @@ def ledger():
         imports = [
             dict(r)
             for r in db.execute("""SELECT i.id,source,account,start,end,skipped,duplicates,added,
-          count(*) AS n, sum(CASE WHEN excluded='' AND category!='Udlæg' THEN cents ELSE 0 END) AS total,
-          sum(excluded!='' OR category='Udlæg') AS excluded FROM imports i JOIN expenses e ON e.batch=i.id GROUP BY i.id ORDER BY i.id DESC""")
+          count(*) AS n, sum(CASE WHEN excluded='' THEN cents ELSE 0 END) AS total,
+          sum(excluded!='') AS excluded FROM imports i JOIN expenses e ON e.batch=i.id GROUP BY i.id ORDER BY i.id DESC""")
         ]
         rows = [
             dict(r)
@@ -301,7 +295,6 @@ def ledger():
                 """SELECT e.*,account,source FROM expenses e JOIN imports i ON i.id=e.batch ORDER BY day DESC,e.id DESC"""
             )
         ]
-    mark_outlays(rows)
     for r in rows:
         del r["fingerprint"]
     return {

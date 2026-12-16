@@ -19,7 +19,7 @@ docker compose up -d --build --wait
 ## Fra faktura til overblik
 
 1. Vælg **Importér**. Markér alle årets PDF-fakturaer på én gang. Gennemgå forhåndsvisningen og vælg **Bekræft import**. Fjord viser fejl og dubletter for hver fil. Der er plads til 24 fakturaer, højst 12 MB pr. fil og 48 MB i alt.
-2. Importér eventuelle CSV-filer én ad gangen. Brug samme kontonavn ved hver import fra samme konto. Undersøg **Fravalgt** og **Ukategoriseret** under **Posteringer**. Tryk på en post for at ændre kategorien eller udelade den.
+2. Importér eventuelle CSV-filer én ad gangen. Brug samme kontonavn ved hver import fra samme konto. Undersøg **Udeladt** og **Ukategoriseret** under **Posteringer**. Tryk på en post for at ændre kategorien eller udelade den.
 3. **Overblik** åbner på denne måned. Tryk på perioden for at vælge uge, måned, kvartal, år, alle datoer eller en valgfri periode. Vælg **Se alle** ved kategorierne for at sammenligne med forrige periode og årets månedlige gennemsnit og median.
 4. Kontrollér datagrundlaget, før I vurderer spareforslagene. En faktura kan dække dele af to måneder. For at få hele december med kan I få brug for januar-fakturaen fra året efter.
 5. Under **Filer** kan I gennemgå posteringerne fra en enkelt import eller slette den igen.
@@ -28,7 +28,7 @@ docker compose up -d --build --wait
 
 Under **Kategorier** kan I oprette og omdøbe kategorier, flytte poster fra en kategori og styre automatiske regler. Vælg **Ny regel** og angiv, hvad beskrivelsen skal indeholde, starte eller slutte med eller være præcis lig med. I kan bruge reglen fremover, også på tidligere ukategoriserede poster eller på alle tidligere match. Vælg **Se ændringer** for at kontrollere resultatet, før I gemmer.
 
-Brug **Udlæg** til køb, som andre skal betale tilbage. De påvirker ingen forbrugstal. Vælg **Posteringer → Udlæg** for at finde dem igen. Kategorien kan også tildeles automatisk med en regel.
+Markér **Udelad fra udgifter** på fx udlæg, eller vælg samme handling i en regel. Kategorien bevares. **Vis alle udeladte** under **Posteringer** eller **Kategorier** viser dem på tværs af datoer og konti. Fjern markeringen på en postering for at medregne den igen.
 
 I **Spørg Fjord → Kategorier og regler** kan I fx skrive “Opret en regel, så beskrivelser med Dyrlæge får den nye kategori Kæledyr. Medtag også tidligere køb.” Ret eventuelt forslaget, og bekræft det i webappen. Chatten gemmer aldrig ændringer på egen hånd.
 

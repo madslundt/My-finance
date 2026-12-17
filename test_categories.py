@@ -537,3 +537,145 @@ def test_rejected_new_category_leaves_expense_and_rules_unchanged(client):
         )
         assert response.status_code == status
         assert ledger.ledger() == before
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Name It - City, Aarhus", "Shopping"),
+        ("HM DK1234", "Shopping"),
+        ("H&M", "Shopping"),
+        ("Bog & Idé / Legekæden", "Kids & toys"),
+        ("Børneloppen", "Kids & toys"),
+        ("MobilePay * Lagkagehuset 45", "Dining & takeaway"),
+        ("101 LAGKAGEHUST", "Dining & takeaway"),
+        ("Byens Bageri", "Dining & takeaway"),
+        ("BONE'S", "Dining & takeaway"),
+        ("Zettle_*Café Nord", "Dining & takeaway"),
+        ("Lalandia Supermarked", "Groceries"),
+        ("Coop365Bymidten", "Groceries"),
+        ("Normal City DK1234", "Health & care"),
+        ("Apoteket ICA Maxi", "Health & care"),
+        ("Søstrene Grene", "Home & utilities"),
+        ("Sostrene Grene", "Home & utilities"),
+        ("JEM & FIX", "Home & utilities"),
+        ("LEGO House parking", "Transport"),
+        ("Frilandsmuseet", "Leisure"),
+        ("Microsoft 365", "Subscriptions"),
+        ("Apple.com/bill", "Subscriptions"),
+        ("Revolut**1234*", "Uncategorised"),
+        ("Unknown, Netto", "Uncategorised"),
+        ("MobilePay 365", "Uncategorised"),
+        ("Cooperation", "Uncategorised"),
+        ("BookingXcom", "Uncategorised"),
+        ("Unicorn Name Items", "Uncategorised"),
+    ],
+)
+def test_builtin_categories(text, expected):
+    refund = ledger.purchase("2026-03-01", text, -100)
+    assert refund["category"] == expected
+    assert refund["merchant"] == text
+
+
+def test_suggestions_only_apply_selected_eligible_rows(client):
+    for text in ("Name It", "Lagkagehuset", "Jem & Fix", "Kiosk", "Tivoli", "Netto"):
+        ledger.ingest(record(text), save=True)
+    # Simulate the category state before the new built-in matches were available.
+    with ledger.database() as db:
+        db.execute("UPDATE expenses SET category='Uncategorised' WHERE id <= 5")
+        db.execute("UPDATE expenses SET excluded='Manual' WHERE id=3")
+    commit(client, action="rule", pattern="Tivoli", exclude=True)
+    commit(client, action="rule", pattern="Lagkagehuset", name="Bager")
+    assert ledger.ingest(record("Lagkagehuset 7"))["rows"][0]["category"] == "Bager"
+    before = ledger.ledger()
+    plan = {"action": "suggest"}
+    preview = client.post("/api/categories/preview", json=plan).json()
+    assert {r["id"]: r["target"] for r in preview["rows"]} == {
+        1: "Shopping",
+        2: "Bager",
+    }
+    # Kiosk has no match and Tivoli has a future exclusion rule. Both still
+    # count towards the included transactions missing a category.
+    assert set(preview["without_suggestion_ids"]) == {4, 5}
+    assert preview["matches"] + len(preview["without_suggestion_ids"]) == 4
+    payload = {"plan": plan, "token": preview["token"]}
+    for ids in (None, [], [1, 3], [1, 4], [5], [6], [999]):
+        result = client.post(
+            "/api/categories/confirm", json={**payload, "selected_ids": ids}
+        )
+        assert result.status_code == 422
+    assert ledger.ledger() == before
+    result = client.post(
+        "/api/categories/confirm", json={**payload, "selected_ids": [1]}
+    )
+    assert result.json() == {"count": 1}
+    before["rows"][-1]["category"] = "Shopping"
+    assert ledger.ledger() == before
+    assert ledger.ingest(record("Name It"))["duplicates"] == 1
+    assert (
+        ledger.ingest(record("Name It", "02.03.2026"))["rows"][0]["category"]
+        == "Shopping"
+    )
+
+
+def test_suggestions_expire_on_manual_change(client):
+    ledger.ingest(record("Name It"), save=True)
+    client.patch("/api/expense/1", json={"category": "Uncategorised", "exclude": False})
+    plan = {"action": "suggest"}
+    preview = client.post("/api/categories/preview", json=plan).json()
+    assert len(preview["rows"]) == 1
+    assert preview["without_suggestion_ids"] == []
+    client.patch("/api/expense/1", json={"category": "Gifts", "exclude": False})
+    result = client.post(
+        "/api/categories/confirm",
+        json={"plan": plan, "token": preview["token"], "selected_ids": [1]},
+    )
+    assert result.status_code == 409
+    assert ledger.ledger()["rows"][0]["category"] == "Gifts"
+    preview = client.post("/api/categories/preview", json=plan).json()
+    assert not preview["rows"]
+    assert not preview["without_suggestion_ids"]
+
+
+def test_bulk_edits_only_change_selected_fields_and_rows(client):
+    for day, text in enumerate(("Netto", "Bank Norwegian", "Netto"), 1):
+        ledger.ingest(record(text, f"0{day}.03.2026"), save=True)
+
+    def rows():
+        return {
+            r["id"]: (r["category"], r["excluded"]) for r in ledger.ledger()["rows"]
+        }
+
+    before = rows()
+    assert before[2][1] == "Card repayment"
+    response = client.patch("/api/expenses", json={"ids": [1, 2], "category": "Travel"})
+    assert response.json() == {"count": 2}
+    assert rows() == {1: ("Travel", ""), 2: ("Travel", "Card repayment"), 3: before[3]}
+    assert client.patch(
+        "/api/expenses", json={"ids": [1, 2], "exclude": True}
+    ).is_success
+    assert rows() == {
+        1: ("Travel", "Manual"),
+        2: ("Travel", "Card repayment"),
+        3: before[3],
+    }
+    assert ledger.report("2026-03")["total"] == 2750
+    assert client.patch(
+        "/api/expenses", json={"ids": [1, 2], "exclude": False, "category": "Other"}
+    ).is_success
+    assert rows() == {1: ("Other", ""), 2: ("Other", ""), 3: before[3]}
+    assert not ledger.ledger()["rules"]
+
+
+def test_rejected_bulk_edits_leave_everything_unchanged(client):
+    ledger.ingest(record("Netto"), save=True)
+    before = ledger.ledger()
+    new = {"name": "Cykler", "style": {"icon": "Bike", "color": "#3468d9"}}
+    for change, status in (
+        ({"ids": [], "exclude": True}, 422),
+        ({"ids": [1]}, 422),
+        ({"ids": [1], "category": "Unknown", "exclude": True}, 422),
+        ({"ids": [1, 999], "category": new, "exclude": True}, 409),
+    ):
+        assert client.patch("/api/expenses", json=change).status_code == status
+        assert ledger.ledger() == before

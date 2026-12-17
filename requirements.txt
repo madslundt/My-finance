@@ -73,7 +73,9 @@ pydantic-core==2.50.5
 pydantic-settings==2.16.4
     # via mcp
 pyjwt==2.15.1
-    # via mcp
+    # via
+    #   -r requirements.in
+    #   mcp
 pypdfium2==5.15.2
     # via pdfplumber
 python-dotenv==1.2.4

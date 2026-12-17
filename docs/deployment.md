@@ -23,6 +23,10 @@ Der behøves ingen konfigurationsfil ved første start. Kopiér eventuelt [.env.
 
 Fjord har ingen adgangskontrol. Værtslisten gælder kun MCP og erstatter ingen firewall. Begræns adgang til betroede enheder på hjemmenetværket. Standardforbindelsen mellem browser og Fjord er HTTP, så oplysninger og indtastede nøgler sendes ukrypteret på denne strækning. Brug gerne en lokal HTTPS-proxy, som bevarer Host og videresender det korrekte skema. Eksponér ikke tjenesten på internettet.
 
+## Bankforbindelser
+
+Se [opsætning af Enable Banking](enable-banking.md) for privatkonti, HTTPS, nøglefiler og kontovalg. Uden app-id og returadresse er bankimport slået fra. CSV og PDF virker uafhængigt af bankforbindelsen. Databasen indeholder også kontrolværdier for bankreferencer. En SQLite-kopi indeholder hverken den private nøgle eller bankens sessioner. Forbind banken igen, hvis I flytter til en ny server uden sessionsfilerne.
+
 ## Modelserver
 
 Åbn **Indstillinger** og indtast en adresse som `http://modelserver:11434/v1` samt et modelnavn, serveren kender. Adressen skal kunne nås fra containeren. Her henviser `localhost` til selve containeren. Fjord tilføjer `/chat/completions`. Serveren skal acceptere chatbeskeder, `max_tokens` og `temperature` samt returnere tekst i `choices[0].message.content`.

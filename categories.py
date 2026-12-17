@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from merchants import builtin_category
+
 DEFAULTS = {
     "Groceries": "Dagligvarer",
     "Dining & takeaway": "Restaurant og takeaway",
@@ -122,7 +124,7 @@ def remember_exact(db, merchant, category):
         )
     db.create_function("fold", 1, str.casefold)
     db.execute(
-        "UPDATE expenses SET category=? WHERE fold(merchant)=?",
+        "UPDATE expenses SET category=? WHERE id IN (SELECT id FROM visible_expenses WHERE fold(merchant)=?)",
         (category, merchant.casefold()),
     )
 
@@ -145,7 +147,13 @@ class CategoryStyle(BaseModel):
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal[
-        "category", "delete_category", "assign", "rule", "delete_rule", "apply_all"
+        "category",
+        "delete_category",
+        "assign",
+        "rule",
+        "delete_rule",
+        "apply_all",
+        "suggest",
     ]
     category: str = Field("", max_length=60)
     name: str = Field("", max_length=60)
@@ -286,7 +294,7 @@ def assignment_changes(db, plan, catalog):
         raise ValueError("Den nuværende kategori findes ikke længere.")
     target = category_target(db, plan, catalog)
     rows = db.execute(
-        """SELECT id,day,merchant,category,excluded,cents FROM expenses
+        """SELECT id,day,merchant,category,excluded,cents FROM visible_expenses
            WHERE excluded='' AND day BETWEEN ? AND ? AND category != ?
            ORDER BY day DESC,id DESC""",
         (plan.start, plan.end, target),
@@ -299,7 +307,26 @@ def assignment_changes(db, plan, catalog):
     ]
 
 
-def execute_plan(db, plan, token=None):
+def suggested_changes(db, rules):
+    changes = []
+    without_suggestion = []
+    rows = db.execute(
+        """SELECT id,day,merchant,category,excluded,cents FROM visible_expenses
+           WHERE excluded='' AND category='Uncategorised'
+           ORDER BY merchant,day DESC,id DESC"""
+    )
+    for row in rows:
+        rule = matching_rule(row["merchant"], rules)
+        target = rule["category"] if rule else builtin_category(row["merchant"])
+        if not target or target == "Uncategorised":
+            # An exclusion rule has no category and takes priority over built-ins.
+            without_suggestion.append(row["id"])
+        else:
+            changes.append(dict(row, target=target))
+    return changes, without_suggestion
+
+
+def execute_plan(db, plan, token=None, selected_ids=None):
     """Simulate in one SQLite transaction. Only a matching confirmation may commit."""
     db.execute("BEGIN IMMEDIATE")
     before = labels(db)
@@ -315,11 +342,20 @@ def execute_plan(db, plan, token=None):
         ):
             affected_rules = sum(r["category"] == plan.category for r in rules)
             for row in db.execute(
-                "SELECT id,day,merchant,category,excluded,cents FROM expenses WHERE category=? ORDER BY day DESC,id DESC",
+                "SELECT id,day,merchant,category,excluded,cents FROM visible_expenses WHERE category=? ORDER BY day DESC,id DESC",
                 (plan.category,),
             ):
                 changes.append(dict(row, target=dest))
+            # A hidden payment can reappear when the receiving import is removed.
+            if dest != plan.category:
+                db.execute(
+                    "UPDATE expenses SET category=? WHERE category=? AND fingerprint IN (SELECT fingerprint FROM internal_transfers)",
+                    (dest, plan.category),
+                )
             matches = len(changes)
+    elif plan.action == "suggest":
+        changes, without_suggestion = suggested_changes(db, rules)
+        matches = len(changes)
     elif plan.action == "assign":
         changes = assignment_changes(db, plan, before)
         if not changes and token is None:
@@ -335,7 +371,7 @@ def execute_plan(db, plan, token=None):
         selected = edit_rule(db, plan, before, rules) if plan.action == "rule" else None
         ordered = get_rules(db)
         for row in db.execute(
-            "SELECT id,day,merchant,category,excluded,cents FROM expenses ORDER BY day DESC,id DESC"
+            "SELECT id,day,merchant,category,excluded,cents FROM visible_expenses ORDER BY day DESC,id DESC"
         ):
             winner = matching_rule(row["merchant"], ordered)
             if not winner or (selected and winner["id"] != selected):
@@ -362,6 +398,13 @@ def execute_plan(db, plan, token=None):
             raise StalePreview(
                 "Regnskabet eller reglerne er ændret. Gennemgå ændringerne igen."
             )
+        # Validate the entire preview before narrowing it to the user's selection.
+        if plan.action == "suggest":
+            if not selected_ids or not selected_ids <= {c["id"] for c in changes}:
+                raise ValueError("Vælg en eller flere posteringer fra forslagene.")
+            changes = [c for c in changes if c["id"] in selected_ids]
+        elif selected_ids is not None:
+            raise ValueError("Enkeltvalg gælder kun for kategoriforslag.")
         db.executemany(
             "UPDATE expenses SET excluded='Rule' WHERE id=?",
             [(c["id"],) for c in changes if c.get("exclude")],
@@ -370,7 +413,7 @@ def execute_plan(db, plan, token=None):
             "UPDATE expenses SET category=? WHERE id=?",
             [(c["target"], c["id"]) for c in changes if c["target"] != c["category"]],
         )
-    return {
+    result = {
         "token": expected,
         "rows": changes,
         "matches": matches,
@@ -378,6 +421,9 @@ def execute_plan(db, plan, token=None):
         "before": before,
         "after": after,
     }
+    if plan.action == "suggest":
+        result["without_suggestion_ids"] = without_suggestion
+    return result
 
 
 DRAFT_PROMPT = """For questions about spending, categories or saved rules, answer in plain Danish text. Use category_labels for current display names. Understand both English and Danish requests and follow-ups, including references to previous answers. Never claim to save changes.
@@ -407,7 +453,7 @@ def parse_draft(raw, catalog, rules, periods):
         draft = json.loads(
             raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         )
-        if not isinstance(draft, dict):
+        if not isinstance(draft, dict) or draft.get("action") == "suggest":
             raise TypeError
         if draft.get("action") == "assign":
             if "start" not in draft and "end" not in draft:

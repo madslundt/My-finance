@@ -16,5 +16,13 @@ src/**
 !app.py
 !model_config.py
 !ledger.py
+!baseline.py
 !requirements.txt
 !categories.py
+!merchants.py
+
+!bank.py
+!enable_banking.py
+!public/theme.js
+!public/privacy.html
+!public/terms.html

@@ -1,8 +1,55 @@
 import { useRef, useState } from "react";
-import { Sparkles, Server, CheckCircle2, Cable, Copy } from "lucide-react";
+import {
+  Sparkles,
+  Server,
+  CheckCircle2,
+  Cable,
+  Copy,
+  Monitor,
+  Sun,
+  Moon,
+} from "lucide-react";
+import { BankSettings } from "./BankSettings";
 import { api } from "./shared";
 
-export function Settings({ llm, saved }) {
+const themes = [
+  ["system", "System", Monitor],
+  ["light", "Lyst", Sun],
+  ["dark", "Mørkt", Moon],
+];
+
+function ThemeSettings() {
+  const [theme, setTheme] = useState(window.fjordTheme.preference);
+
+  return (
+    <section className="panel themeSettings">
+      <div>
+        <h2 id="theme-title">Tema</h2>
+        <small>
+          System følger browserens tema. Valget gælder kun i denne browser.
+        </small>
+      </div>
+      <div className="themeOptions" role="group" aria-labelledby="theme-title">
+        {themes.map(([value, label, Icon]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={theme === value}
+            onClick={() => {
+              window.fjordTheme.set(value);
+              setTheme(value);
+            }}
+          >
+            <Icon size={17} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Settings({ llm, saved, banks, imports, refresh, bankResult }) {
   const [url, setUrl] = useState(llm.base_url);
   const [model, setModel] = useState(llm.model);
   const [key, setKey] = useState("");
@@ -60,6 +107,10 @@ export function Settings({ llm, saved }) {
   }
   return (
     <div className="settings">
+      <ThemeSettings />
+      {banks && (
+        <BankSettings {...{ banks, imports, refresh }} result={bankResult} />
+      )}
       <form
         className="panel"
         autoComplete="off"

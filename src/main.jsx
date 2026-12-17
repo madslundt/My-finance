@@ -1,89 +1,22 @@
+import { Investments } from "./Investments";
 import { Categories, ManageDialog, describePlan } from "./Categories";
+import { Suggestions } from "./Suggestions";
 import { Settings } from "./Settings";
 import { PeriodPicker } from "./PeriodPicker";
-import {
-  calendarPeriod,
-  periodParams,
-  periodLabel,
-  wholePeriod,
-} from "./periods";
-import { useEffect, useState, useRef } from "react";
+import { calendarPeriod, periodLabel, wholePeriod } from "./periods";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Upload, Search } from "lucide-react";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/source-serif-4";
 import "./styles.css";
-import { Logo, More, api, money, shortDate, da, sum } from "./shared";
-import { CategoryBadge, CategoryPicker } from "./Category";
+import { Logo, api, shortDate } from "./shared";
+import { CategoryFilter, filterCaption } from "./CategoryFilter";
+import { Transactions } from "./Transactions";
+import { reportParams } from "./insights";
 import { Overview } from "./Overview";
 import { Edit, ImportList, UploadDialog, Chat } from "./Actions";
 import { ChatDock } from "./ChatDock";
-
-function Transactions({ omitted, book, rows, recent, more, edit }) {
-  const [limit, setLimit] = useState(60);
-  return (
-    <section className="panel transactions">
-      <div className="section">
-        <h2>
-          {recent
-            ? "Seneste posteringer"
-            : rows.length +
-              (omitted
-                ? rows.length === 1
-                  ? " udeladt postering"
-                  : " udeladte posteringer"
-                : rows.length === 1
-                  ? " postering"
-                  : " posteringer")}
-        </h2>
-        {recent ? (
-          <More onClick={more} />
-        ) : omitted ? null : (
-          <b>{money(sum(rows.filter((r) => !r.excluded)), true)}</b>
-        )}
-      </div>
-      <div className="tr thead">
-        <span>Beskrivelse</span>
-        <span>Kategori</span>
-        <span>Dato</span>
-        <span>Beløb</span>
-      </div>
-      {rows.slice(0, recent ? 5 : limit).map((r) => (
-        <button
-          key={r.id}
-          className={"plain tr " + (r.excluded ? "excluded" : "")}
-          onClick={() => edit(r)}
-        >
-          <span>
-            <span className="name">
-              {r.merchant.split(",")[0].trim()}
-              {!recent && (
-                <small>
-                  {r.account}
-                  {r.excluded ? " · Udeladt · " + da(r.excluded) : ""}
-                </small>
-              )}
-            </span>
-          </span>
-          <span>
-            <CategoryBadge book={book} name={r.category} />
-          </span>
-          <span>{shortDate(r.day)}</span>
-          <b className={r.cents < 0 ? "refund" : ""}>
-            {r.cents < 0 ? "+" : "−"}
-            {money(Math.abs(r.cents), !recent || r.cents % 100 !== 0)}
-          </b>
-        </button>
-      ))}
-      {!rows.length && <p>Ingen posteringer matcher dine filtre.</p>}
-      {!recent && limit < rows.length && (
-        <button className="block" onClick={() => setLimit(limit + 60)}>
-          Vis flere
-        </button>
-      )}
-    </section>
-  );
-}
 
 function savedCategoryMessage({ name, category }, book) {
   if (!category) return `Kategorien “${name}” er oprettet.`;
@@ -94,13 +27,18 @@ function savedCategoryMessage({ name, category }, book) {
 
 const defaultFilters = {
   search: "",
-  category: "",
+  categories: [],
   status: "Medregnet",
   batch: "",
 };
+const bankResult = location.hash.startsWith("#bank-")
+  ? location.hash.slice(6)
+  : "";
+if (bankResult) history.replaceState(null, "", location.pathname);
+
 function App() {
   const [book, setBook] = useState(),
-    [tab, setTab] = useState("Overblik"),
+    [tab, setTab] = useState(bankResult ? "Indstillinger" : "Overblik"),
     [dialog, setDialog] = useState(null),
     [filters, setFilters] = useState(defaultFilters),
     [note, setNote] = useState("");
@@ -122,16 +60,18 @@ function App() {
   async function refresh(
     result,
     selected = book?.period ?? calendarPeriod("month"),
+    comparison = book?.comparison ?? "history",
+    categories = book?.report.category_filter ?? [],
   ) {
     const id = ++revision.current;
-    const next = await api(
-      "book?" + new URLSearchParams(periodParams(selected)),
-    );
+    const params = new URLSearchParams(reportParams(selected, comparison));
+    for (const key of categories) params.append("category", key);
+    const next = await api("book?" + params);
     if (id !== revision.current) return;
     if (selected.kind === "all") {
       const updated = wholePeriod(next.rows);
       if (updated.start !== selected.start || updated.end !== selected.end)
-        return refresh(result, updated);
+        return refresh(result, updated, comparison, categories);
     }
     if (
       book &&
@@ -141,16 +81,24 @@ function App() {
       clearChat();
     }
     next.period = selected;
+    next.comparison = comparison;
     setBook(next);
     setFail("");
     if (result) {
       setNote(
-        result.added +
-          " posteringer importeret · " +
-          result.duplicates +
-          " dubletter sprunget over",
+        result.enriched
+          ? result.added +
+              " nye poster · " +
+              result.enriched +
+              " poster opdateret"
+          : result.can_save && !result.added
+            ? "Kontoudtog importeret uden nye udgifter"
+            : result.added +
+              " posteringer importeret · " +
+              result.duplicates +
+              " dubletter sprunget over",
       );
-      go("Filer");
+      go(result.source === "Nordnet" ? "Investeringer" : "Filer");
     }
   }
   useEffect(() => {
@@ -176,7 +124,12 @@ function App() {
     };
     document.addEventListener("visibilitychange", reload);
     return () => document.removeEventListener("visibilitychange", reload);
-  }, [hasBook, dialog, book?.period, book?.llm]);
+  }, [hasBook, dialog, book?.period, book?.llm, book?.report.category_filter]);
+  const overviewBook = useMemo(() => {
+    if (!book?.report.category_filter) return book;
+    const keys = new Set(book.report.category_filter);
+    return { ...book, rows: book.rows.filter((row) => keys.has(row.category)) };
+  }, [book]);
   if (fail)
     return (
       <div className="splash">
@@ -198,13 +151,20 @@ function App() {
   const settings = tab === "Indstillinger";
   const overview = tab === "Overblik" && !!book.rows.length;
   const transactions =
-    tab === "Posteringer" && (book.rows.length > 0 || !!filters.category);
-  const rows = book.rows.filter(
+    tab === "Posteringer" &&
+    (book.rows.length > 0 || filters.categories.length > 0);
+  const chatCategories = overview
+    ? report.category_filter
+    : transactions && filters.categories.length
+      ? filters.categories
+      : undefined;
+  const rows = (overview ? overviewBook : book).rows.filter(
     (r) =>
       r.day >= period.start &&
-      r.day <= period.end &&
+      r.day <= report.end &&
       (!filters.batch || r.batch === +filters.batch) &&
-      (!filters.category || r.category === filters.category) &&
+      (!filters.withoutSuggestions || filters.withoutSuggestions.has(r.id)) &&
+      (!filters.categories.length || filters.categories.includes(r.category)) &&
       (filters.status === "Alle poster" ||
         (filters.status === "Udeladt") === Boolean(r.excluded)) &&
       r.merchant.toLowerCase().includes(filters.search.toLowerCase().trim()),
@@ -219,10 +179,15 @@ function App() {
     }
   }
   const showExcluded = () => openAllDates({ status: "Udeladt" });
+  const showMissing = (ids) =>
+    openAllDates({
+      categories: ["Uncategorised"],
+      withoutSuggestions: ids && new Set(ids),
+    });
   const setFilter = (patch) => setFilters((f) => ({ ...f, ...patch }));
-  async function changePeriod(next) {
+  async function changePeriod(next, comparison, categories) {
     try {
-      await refresh(null, next);
+      await refresh(null, next, comparison, categories);
     } catch (e) {
       setNote(e.message);
       return;
@@ -268,7 +233,12 @@ function App() {
     setBusy(true);
     try {
       const res = await api("chat", {
-        ...periodParams(period),
+        start: report.start,
+        end: report.end,
+        previous_start: report.previous_start,
+        previous_end: report.previous_end,
+        baseline: report.baseline?.mode,
+        category_filter: chatCategories,
         base_url: book.llm.base_url,
         model: book.llm.model,
         messages: next.slice(-11).map(({ role, content, summary }) => ({
@@ -302,9 +272,12 @@ function App() {
   const table = (
     <Transactions
       {...{ rows, book }}
+      scope={JSON.stringify([period.start, report.end, filters])}
       omitted={!overview && filters.status === "Udeladt"}
       recent={overview}
-      more={() => go("Posteringer")}
+      more={() =>
+        go("Posteringer", { categories: report.category_filter ?? [] })
+      }
       edit={setDialog}
     />
   );
@@ -319,11 +292,12 @@ function App() {
           >
             <Logo />
           </button>
-          <nav>
+          <nav className={book.investments.length ? "withInvestments" : ""}>
             {[
               "Overblik",
               "Posteringer",
               "Kategorier",
+              ...(book.investments.length ? ["Investeringer"] : []),
               "Filer",
               "Indstillinger",
             ].map((t) => (
@@ -345,38 +319,75 @@ function App() {
         </div>
       </header>
       <main className="shell">
-        <div className="heading">
-          <h1>
-            {organize
-              ? "Kategorier og regler"
-              : settings
-                ? "Indstillinger"
-                : overview
-                  ? "Overblik over udgifter"
-                  : transactions
-                    ? "Posteringer"
-                    : "Filer"}
-          </h1>
-          {(transactions || overview) && (
-            <PeriodPicker
-              period={period}
-              rows={book.rows}
-              change={changePeriod}
-            />
+        {tab !== "Investeringer" && (
+          <div className="heading">
+            <h1>
+              {organize
+                ? "Kategorier og regler"
+                : settings
+                  ? "Indstillinger"
+                  : overview
+                    ? "Overblik over udgifter"
+                    : transactions
+                      ? "Posteringer"
+                      : "Filer"}
+            </h1>
+            {overview && (
+              <CategoryFilter
+                book={book}
+                selected={report.category_filter}
+                change={(keys) => changePeriod(period, book.comparison, keys)}
+              />
+            )}
+            {(transactions || overview) && (
+              <PeriodPicker
+                period={period}
+                rows={book.rows}
+                change={changePeriod}
+              />
+            )}
+          </div>
+        )}
+        {!settings &&
+          Object.entries(book.banks ?? {}).map(
+            ([id, bank]) =>
+              (bank.renew || bank.error) && (
+                <button
+                  key={id}
+                  className="block bankWarning"
+                  onClick={() => go("Indstillinger")}
+                >
+                  {bank.renew ? "Forny adgangen til" : "Tjek forbindelsen til"}{" "}
+                  {bank.name} i Indstillinger
+                </button>
+              ),
           )}
-        </div>
-        {organize ? (
+        {tab === "Investeringer" ? (
+          <Investments
+            key={filters.batch || book.investment_imports[0]?.id}
+            rows={book.investments}
+            aliases={book.investment_aliases}
+            refresh={refresh}
+            batch={filters.batch}
+            clearBatch={() => go("Investeringer")}
+          />
+        ) : organize ? (
           <Categories
-            {...{ showExcluded, excludedCount }}
+            {...{ showExcluded, excludedCount, showMissing }}
+            suggest={() => setDialog("suggest")}
             book={book}
             open={(plan) => setDialog({ plan })}
             openCategory={(category) =>
-              openAllDates({ category, status: "Alle poster" })
+              openAllDates({ categories: [category], status: "Alle poster" })
             }
             ask={openChat}
           />
         ) : settings ? (
           <Settings
+            banks={book.banks}
+            imports={book.imports}
+            refresh={refresh}
+            bankResult={bankResult}
             llm={book.llm}
             saved={(llm) => {
               setBook((prev) => ({ ...prev, llm }));
@@ -386,8 +397,12 @@ function App() {
           />
         ) : overview ? (
           <Overview
-            {...{ book, period, report }}
-            openCategory={(category) => go("Posteringer", { category })}
+            book={overviewBook}
+            {...{ period, report, changePeriod }}
+            changeComparison={(comparison) => changePeriod(period, comparison)}
+            openCategory={(category) =>
+              go("Posteringer", { categories: [category] })
+            }
             ask={(q) => {
               if (!book.llm.configured) return go("Indstillinger");
               openChat();
@@ -417,11 +432,12 @@ function App() {
                   onChange={(e) => setFilter({ search: e.target.value })}
                 />
               </div>
-              <CategoryPicker
+              <CategoryFilter
                 book={book}
-                all
-                value={filters.category}
-                onChange={(category) => setFilter({ category })}
+                selected={filters.categories}
+                change={(categories) =>
+                  setFilter({ categories, withoutSuggestions: null })
+                }
               />
               <select
                 aria-label="Fil"
@@ -438,13 +454,29 @@ function App() {
               <select
                 aria-label="Status"
                 value={filters.status}
-                onChange={(e) => setFilter({ status: e.target.value })}
+                onChange={(e) =>
+                  setFilter({
+                    status: e.target.value,
+                    withoutSuggestions: null,
+                  })
+                }
               >
                 {["Medregnet", "Udeladt", "Alle poster"].map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
             </div>
+            {filters.withoutSuggestions && (
+              <div className="section omittedAccess">
+                <b>Kun posteringer uden kategoriforslag</b>
+                <button
+                  className="plain more"
+                  onClick={() => setFilter({ withoutSuggestions: null })}
+                >
+                  Fjern filter
+                </button>
+              </div>
+            )}
             {filters.status === "Udeladt" && (
               <small>
                 Åbn en postering, og fjern markeringen i “Udelad fra udgifter”
@@ -459,13 +491,23 @@ function App() {
         ) : (
           <ImportList
             {...{ book, refresh, upload }}
-            openBatch={(batch) =>
-              openAllDates({ batch, status: "Alle poster" })
+            openBatch={({ id, source }) =>
+              source === "Nordnet"
+                ? go("Investeringer", { batch: id })
+                : openAllDates({ batch: id, status: "Alle poster" })
             }
           />
         )}
       </main>
       {dialog === "import" && <UploadDialog {...{ book, refresh, close }} />}
+      {dialog === "suggest" && (
+        <Suggestions
+          book={book}
+          close={close}
+          complete={savePlan}
+          showMissing={showMissing}
+        />
+      )}
       {dialog?.plan && (
         <ManageDialog
           initial={dialog.plan}
@@ -483,12 +525,18 @@ function App() {
         <Chat
           review={(plan) => setDialog({ plan, chat: true })}
           llm={book.llm}
-          periodName={periodLabel(period)}
+          periodName={
+            periodLabel(period) +
+            (chatCategories ? " · " + filterCaption(book, chatCategories) : "")
+          }
+          history={!!report.baseline}
           {...{ messages, send, busy, draft, setDraft }}
           error={chatError}
         />
       </ChatDock>
-      {dialog?.id && <Edit entry={dialog} {...{ book, refresh, close }} />}
+      {(dialog?.id || dialog?.ids) && (
+        <Edit entry={dialog} {...{ book, refresh, close }} />
+      )}
       {note && (
         <div className="toast" role="status">
           {note}

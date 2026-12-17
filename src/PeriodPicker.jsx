@@ -9,6 +9,7 @@ import {
 import { Dialog, monthName } from "./shared";
 import {
   calendarPeriod,
+  lastMonths,
   periodLabel,
   shift,
   today,
@@ -28,6 +29,8 @@ function PeriodDialog({ period, change, close, rows }) {
     ["Sidste kvartal", calendarPeriod("quarter", now, -1)],
     ["Dette år", calendarPeriod("year", now)],
     ["Sidste år", calendarPeriod("year", now, -1)],
+    ["Seneste 3 måneder", lastMonths(3, now)],
+    ["Seneste 12 måneder", lastMonths(12, now)],
   ];
   const months = [...new Set(rows.map((r) => r.day.slice(0, 7)))];
   const invalid =
@@ -36,7 +39,10 @@ function PeriodDialog({ period, change, close, rows }) {
     <Dialog title="Vælg periode" variant="periodDialog" close={close}>
       <div className="presets">
         {shortcuts.map(([title, p]) => {
-          const active = p.kind === period.kind && p.start === period.start;
+          const active =
+            p.kind === period.kind &&
+            p.start === period.start &&
+            p.end === period.end;
           return (
             <button key={title} aria-pressed={active} onClick={() => change(p)}>
               {title}

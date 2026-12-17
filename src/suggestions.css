@@ -1,0 +1,48 @@
+.suggestionSummary {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--info);
+  border-radius: 12px;
+}
+.suggestionSummary button.more {
+  margin-top: 4px;
+  color: var(--accent);
+}
+.suggestions {
+  max-height: 45dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.suggestionGroup {
+  border-top: 1px solid var(--line);
+}
+.suggestionHeader,
+.suggestionGroup .check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  margin: 0;
+}
+.suggestionHeader button {
+  flex: 1;
+  text-align: left;
+  justify-content: space-between;
+}
+.suggestionHeader button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.suggestionHeader small {
+  margin-top: 4px;
+}
+.suggestionGroup .check {
+  background: var(--soft, #f4f1ed);
+  cursor: pointer;
+}
+.suggestionGroup .check b {
+  margin-left: auto;
+  white-space: nowrap;
+}

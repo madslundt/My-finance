@@ -60,6 +60,8 @@ function RuleActions({ item, edit, remove }) {
 export function Categories({
   book,
   open,
+  suggest,
+  showMissing,
   openCategory,
   ask,
   showExcluded,
@@ -67,6 +69,9 @@ export function Categories({
 }) {
   const [query, setQuery] = useState("");
   const { rules, categories, labels, rows } = book;
+  const missing = rows.filter(
+    (r) => !r.excluded && r.category === "Uncategorised",
+  ).length;
   const example = categories.find((k) => labels[k].toLowerCase() === "kæledyr");
   const counts = new Map();
   for (const r of rows)
@@ -79,6 +84,27 @@ export function Categories({
   return (
     <div className="organize">
       <section className="panel rulePanel">
+        {missing > 0 && (
+          <div className="ruleExample">
+            <h2>
+              {missing}{" "}
+              {missing === 1 ? "postering mangler" : "posteringer mangler"} en
+              kategori
+            </h2>
+            <p>
+              Fjord foreslår kun en kategori, når en postering matcher en af
+              jeres kategoriregler eller et kendt butiksnavn.
+            </p>
+            <div className="section">
+              <button className="dark" onClick={suggest}>
+                Se kategoriforslag <ArrowRight size={16} />
+              </button>
+              <button className="plain more" onClick={() => showMissing()}>
+                Vis alle ukategoriserede
+              </button>
+            </div>
+          </div>
+        )}
         <div className="section">
           <h2>Automatiske regler</h2>
           <button className="dark" onClick={() => open({ action: "rule" })}>
@@ -269,6 +295,8 @@ export function describePlan(p, book) {
   const label = book.labels[p.category] || p.category;
   const old = book.rules.find((r) => r.id === p.rule_id);
   switch (p.action) {
+    case "suggest":
+      return "Kategorisér valgte posteringer";
     case "category":
       if (p.category && p.name === label)
         return "Opdatér udseendet af “" + label + "”";

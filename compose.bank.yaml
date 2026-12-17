@@ -1,0 +1,27 @@
+# Optional loopback-only TLS for Enable Banking, see docs/enable-banking.md.
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:18443:8080"
+    volumes:
+      - ${FJORD_BANK_DIR:-${HOME}/.config/fjord/enable-banking}:/run/secrets/enable-banking:ro
+    command:
+      - uvicorn
+      - app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-access-log
+      - --limit-concurrency
+      - "24"
+      - --ssl-certfile
+      - /run/secrets/enable-banking/localhost.crt
+      - --ssl-keyfile
+      - /run/secrets/enable-banking/localhost.key
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8080/api/health', context=ssl.create_default_context(cafile='/run/secrets/enable-banking/localhost.crt'), timeout=3)"

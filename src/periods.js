@@ -23,8 +23,27 @@ export function calendarPeriod(kind, day = today(), offset = 0) {
     end: iso(Date.UTC(date.getUTCFullYear(), m + span, 0)),
   };
 }
+// Clamp dates such as March 31 to the last day of the destination month.
+function moveMonths(day, offset) {
+  const date = new Date(day);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + offset;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return iso(Date.UTC(year, month, Math.min(date.getUTCDate(), last)));
+}
+export function lastMonths(span, day = today(), offset = 0) {
+  const boundary = calendarPeriod("month", day, offset * span).start;
+  return {
+    kind: "rolling",
+    span,
+    start: moveMonths(boundary, -span),
+    end: addDays(boundary, -1),
+  };
+}
 export function shift(period, direction) {
   const { kind, start, end } = period;
+  if (kind === "rolling")
+    return lastMonths(period.span, addDays(end, 1), direction);
   if (kind === "custom" || kind === "all") {
     const delta = direction * (1 + daysBetween(start, end));
     return {
@@ -35,12 +54,43 @@ export function shift(period, direction) {
   }
   return calendarPeriod(kind, start, direction);
 }
-export function periodParams(period) {
-  return {
-    start: period.start,
-    end: period.end,
-    previous_start: shift(period, -1).start,
-  };
+export const comparisons = {
+  history: "Typisk forbrug",
+  previous: "Forrige periode",
+  week: "1 uge tidligere",
+  month: "1 måned tidligere",
+  quarter: "1 kvartal tidligere",
+  year: "1 år tidligere",
+};
+export function periodParams(period, comparison = "previous") {
+  const { start, end, kind } = period;
+  if (comparison === "history") {
+    const wholeMonths =
+      start.endsWith("-01") &&
+      end === calendarPeriod("month", end).end &&
+      daysBetween(start, end) < 366;
+    const baseline = kind === "all" ? "all" : wholeMonths ? "months" : "days";
+    return { ...periodParams(period, "previous"), baseline };
+  }
+  if (comparison === "previous")
+    return { start, end, previous_start: shift(period, -1).start };
+
+  if (comparison === "week")
+    return {
+      start,
+      end,
+      previous_start: addDays(start, -7),
+      previous_end: addDays(end, -7),
+    };
+
+  const offset = -months[comparison];
+  const previous_start = moveMonths(start, offset);
+  let previous_end = moveMonths(end, offset);
+  // Keep weeks seven days long and whole months whole, even across leap years.
+  if (kind === "week") previous_end = addDays(previous_start, 6);
+  else if (start.endsWith("-01") && end === calendarPeriod("month", end).end)
+    previous_end = calendarPeriod("month", end, offset).end;
+  return { start, end, previous_start, previous_end };
 }
 export function wholePeriod(rows) {
   return {
@@ -49,14 +99,17 @@ export function wholePeriod(rows) {
     end: rows[0]?.day ?? today(),
   };
 }
-export const previousLabel = {
+const previousLabel = {
   month: "Sidste måned",
   week: "Sidste uge",
   quarter: "Sidste kvartal",
   year: "Sidste år",
-  custom: "Forrige periode",
-  all: "Forrige periode",
 };
+export function comparisonLabel(period, comparison) {
+  if (comparison !== "previous") return comparisons[comparison];
+  if (period.kind === "rolling") return `Forrige ${period.span} måneder`;
+  return previousLabel[period.kind] ?? comparisons.previous;
+}
 export function periodLabel({ kind, start, end }) {
   if (kind === "all") return "Alle datoer";
   if (kind === "year") return start.slice(0, 4);
@@ -75,7 +128,7 @@ export function periodLabel({ kind, start, end }) {
   const show = (s, year) =>
     new Date(s).toLocaleDateString("da-DK", {
       timeZone: "UTC",
-      day: "numeric",
+      day: kind === "rolling" ? undefined : "numeric",
       month: "short",
       year: year ? "numeric" : undefined,
     });

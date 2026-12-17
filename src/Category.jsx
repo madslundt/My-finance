@@ -14,7 +14,6 @@ import {
   HeartPulse,
   House,
   Landmark,
-  Layers,
   LayoutGrid,
   Music,
   Package,
@@ -97,7 +96,6 @@ const palette = Object.values(defaults);
 const extraIcons = Object.keys(icons).filter(
   (icon) => !palette.some(([key]) => key === icon),
 );
-export const otherGroup = { icon: "Layers", color: "#909bad" };
 
 function customStyle(name, index) {
   const icon = extraIcons[index % extraIcons.length];
@@ -136,12 +134,7 @@ export function categoryStyle(book, key) {
 
 export function CategoryIcon({ appearance, badge, children }) {
   const { icon, color } = appearance;
-  const Icon =
-    icon === "Layers"
-      ? Layers
-      : Object.hasOwn(icons, icon)
-        ? icons[icon][0]
-        : Tag;
+  const Icon = Object.hasOwn(icons, icon) ? icons[icon][0] : Tag;
   return (
     <span
       className={badge ? "categoryBadge" : "categoryIcon"}
@@ -219,6 +212,7 @@ export function CategoryPicker({
   onChange,
   label = "Kategori",
   all,
+  emptyOption = all ? "Alle kategorier" : "",
   omit,
   onCreate,
   creating,
@@ -228,11 +222,8 @@ export function CategoryPicker({
   const selected = value && book.labels[value];
   const caption =
     selected ||
-    (all
-      ? "Alle kategorier"
-      : creating
-        ? "Opret ny kategori"
-        : "Vælg kategori");
+    emptyOption ||
+    (creating ? "Opret ny kategori" : "Vælg kategori");
   function close() {
     setOpen(false);
     setQuery("");
@@ -305,7 +296,7 @@ export function CategoryPicker({
             </button>
           )}
           <div className="categoryOptions">
-            {all && !query && (
+            {emptyOption && !query && (
               <button
                 type="button"
                 aria-pressed={!value}
@@ -314,7 +305,7 @@ export function CategoryPicker({
                 <span className="categoryIcon">
                   <LayoutGrid size={18} />
                 </span>{" "}
-                Alle kategorier
+                {emptyOption}
                 {!value && <Check size={17} />}
               </button>
             )}

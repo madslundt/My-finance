@@ -1,3 +1,4 @@
+import { InvestmentPreview } from "./Investments";
 import {
   CategoryBadge,
   CategoryFields,
@@ -106,9 +107,51 @@ export function UploadDialog({ book, close, refresh }) {
     [preview, setPreview] = useState(null);
   const multiple = files.length > 1;
   const csv = files[0]?.name.toLowerCase().endsWith(".csv");
+  // Only a display hint. The server validates the original file and selects
+  // the parser. Both header names are ASCII, also in UTF-16 after removing NULs.
+  const [changes, setChanges] = useState({});
+  const [depotFile, setDepotFile] = useState(null);
+  const [holdingsFile, setHoldingsFile] = useState(null);
+  const [depotNumber, setDepotNumber] = useState("");
+  const [snapshotDate, setSnapshotDate] = useState("");
+  const usesDepots = csv && depotFile === files[0];
+  const holdings = csv && holdingsFile === files[0];
+  const needsMetadata =
+    holdings &&
+    !/Nordnet\s+kontonummer\s+[0-9]+\s*,\s*\d{4}-\d{2}-\d{2}(?:\s*\(\d+\))?\.csv$/i.test(
+      files[0].name,
+    );
+  useEffect(() => {
+    if (!csv) return;
+    let active = true;
+    const file = files[0];
+    file
+      .slice(0, 4096)
+      .text()
+      .then((text) => {
+        const header = text.replaceAll("\0", "").split(/[\r\n]/, 1)[0];
+        if (
+          active &&
+          /\bdepot\b/i.test(header) &&
+          /\btransaktionstype\b/i.test(header)
+        )
+          setDepotFile(file);
+        if (active && /\bgak\b/i.test(header) && /seneste kurs/i.test(header))
+          setHoldingsFile(file);
+      })
+      .catch(() => {
+        // If the hint is unavailable, the normal preview still checks the file.
+      });
+    return () => {
+      active = false;
+    };
+  }, [files, csv]);
   function choose(list) {
     if (busy || !list.length) return;
     const next = Array.from(list);
+    setChanges({});
+    setDepotNumber("");
+    setSnapshotDate("");
     setFiles([]);
     if (
       next.length > 1 &&
@@ -132,6 +175,12 @@ export function UploadDialog({ book, close, refresh }) {
       });
       form.append("account", account.trim());
       form.append("save", String(save));
+      if (needsMetadata) {
+        form.append("depot_number", depotNumber.trim());
+        form.append("snapshot_date", snapshotDate);
+      }
+      if (save && preview.source === "Nordnet" && Object.keys(changes).length)
+        form.append("investment_names", JSON.stringify({ aliases: changes }));
       const result = await api("import", form);
       if (save) {
         await refresh(result);
@@ -145,7 +194,7 @@ export function UploadDialog({ book, close, refresh }) {
   }
   return (
     <Dialog
-      title="Importér udgifter"
+      title="Importér posteringer"
       variant={multiple ? "batchDialog" : ""}
       close={() => !busy && close()}
     >
@@ -153,7 +202,9 @@ export function UploadDialog({ book, close, refresh }) {
         <>
           <p>
             Vælg en eller flere PDF-fakturaer fra Bank Norwegian eller én
-            CSV-fil fra banken. Indtægter og saldi bliver ikke gemt.
+            CSV-fil fra banken eller Nordnet. Fra Nordnet kan du importere både
+            transaktioner og en aktietabel. Behold aktietabellens filnavn med
+            depotnummer og dato.
           </p>
           <input
             hidden
@@ -203,39 +254,79 @@ export function UploadDialog({ book, close, refresh }) {
               ))}
             </div>
           )}
-          {csv && (
-            <>
-              <label>
-                Kontonavn
-                <input
-                  list="accounts"
-                  value={account}
-                  onChange={(e) => setAccount(e.target.value)}
-                  maxLength={60}
-                />
-              </label>
-              <datalist id="accounts">
-                {[
-                  ...new Set(
-                    book.imports
-                      .filter((i) => i.source === "CSV")
-                      .map((i) => i.account),
-                  ),
-                ].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </datalist>
-              <small>
-                Brug samme navn hver gang du importerer fra en konto, så Fjord
-                kan genkende dubletter. Giv andre konti et andet navn.
-              </small>
-            </>
+          {holdings ? (
+            needsMetadata ? (
+              <>
+                <p>
+                  Filnavnet mangler depotnummer eller dato. Brug samme
+                  depotnummer som i transaktionsfilen.
+                </p>
+                <label>
+                  Depotnummer
+                  <input
+                    inputMode="numeric"
+                    maxLength={30}
+                    value={depotNumber}
+                    onChange={(e) => setDepotNumber(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Dato for beholdninger
+                  <input
+                    type="date"
+                    value={snapshotDate}
+                    onChange={(e) => setSnapshotDate(e.target.value)}
+                  />
+                </label>
+              </>
+            ) : (
+              <p>Fjord læser depotnummer og dato fra aktietabellens filnavn.</p>
+            )
+          ) : usesDepots ? (
+            <p>Fjord læser depoterne direkte fra Nordnet-filen.</p>
+          ) : (
+            csv && (
+              <>
+                <label>
+                  Kontonavn ved bankimport
+                  <input
+                    list="accounts"
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value)}
+                    maxLength={60}
+                  />
+                </label>
+                <datalist id="accounts">
+                  {[
+                    ...new Set(
+                      book.imports
+                        .filter(
+                          (i) =>
+                            i.source === "CSV" || i.source === "Danske Bank",
+                        )
+                        .map((i) => i.account),
+                    ),
+                  ].map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </datalist>
+                <small>
+                  Brug samme navn hver gang du importerer fra en konto, så Fjord
+                  kan genkende dubletter. Giv andre konti et andet navn.
+                </small>
+              </>
+            )
           )}
           <button
             className="dark block"
-            disabled={!files.length || busy || (csv && !account.trim())}
+            disabled={
+              !files.length ||
+              busy ||
+              (needsMetadata && (!depotNumber.trim() || !snapshotDate)) ||
+              (csv && !holdings && !usesDepots && !account.trim())
+            }
             onClick={() => submit(false)}
           >
             {busy ? (
@@ -252,7 +343,12 @@ export function UploadDialog({ book, close, refresh }) {
         </>
       ) : (
         <>
-          {preview.files ? (
+          {preview.source === "Nordnet" ? (
+            <InvestmentPreview
+              aliases={book.investment_aliases}
+              {...{ preview, changes, setChanges, busy }}
+            />
+          ) : preview.files ? (
             <InvoicePreview book={book} preview={preview} />
           ) : (
             <>
@@ -279,12 +375,17 @@ export function UploadDialog({ book, close, refresh }) {
                   </div>
                 ))}
               </div>
-              {preview.added > 0 && (
+              {preview.added > 0 ? (
                 <PreviewRows book={book} rows={preview.rows} />
-              )}
+              ) : preview.can_save ? (
+                <p>
+                  Bekræft importen, så Fjord kan genkende overførsler mellem
+                  dine konti.
+                </p>
+              ) : null}
             </>
           )}
-          {preview.added ? (
+          {preview.added || preview.can_save ? (
             <>
               <button
                 className="dark block"
@@ -296,7 +397,7 @@ export function UploadDialog({ book, close, refresh }) {
               </button>
             </>
           ) : preview.files?.some((f) => f.error) ? null : (
-            <p>Alle posteringer er allerede importeret.</p>
+            <p>Ingen nye posteringer at importere.</p>
           )}
           <button
             disabled={busy}
@@ -317,6 +418,9 @@ export function UploadDialog({ book, close, refresh }) {
 }
 
 export function ImportList({ book, refresh, openBatch, upload }) {
+  const imports = [...book.imports, ...book.investment_imports].sort(
+    (a, b) => b.id - a.id,
+  );
   const [remove, setRemove] = useState(null),
     [error, setError] = useState("");
   async function undo() {
@@ -334,27 +438,43 @@ export function ImportList({ book, refresh, openBatch, upload }) {
         <h2>Importhistorik</h2>
       </div>
       <p>
-        Åbn en fil for at gennemgå fravalgte overførsler og kortbetalinger.
-        Fjord springer positive beløb i CSV-filer, reserverede beløb og
-        indbetalinger på kortet over.
+        Overførsler mellem egne konti skjules, når begge sider kan matches
+        entydigt. Investeringer vises særskilt fra udgifterne.
       </p>
-      {book.imports.map((i) => (
+      {imports.map((i) => (
         <div className="batch" key={i.id}>
-          <button className="plain" onClick={() => openBatch(i.id)}>
+          <button
+            className="plain"
+            disabled={!i.n}
+            onClick={() => openBatch(i)}
+          >
             <FileText size={23} />
             <span>
-              <b>{i.account}</b> · {i.source === "CSV" ? "CSV" : "PDF"}
+              <b>{i.account}</b> ·{" "}
+              {i.source === "Bank Norwegian"
+                ? "PDF"
+                : i.source === "Nordnet"
+                  ? i.snapshot
+                    ? "Beholdninger"
+                    : "Transaktioner"
+                  : i.source}
               <small>
                 {shortDate(i.start)} – {shortDate(i.end)}
               </small>
             </span>
             <span>
-              {i.n - i.excluded} medregnet · {i.excluded} udeladt
+              {i.source === "Nordnet"
+                ? i.depots === 1
+                  ? book.investment_aliases[i.depot] || i.label
+                  : i.depots + " depoter"
+                : i.n - i.excluded + " medregnet · " + i.excluded + " udeladt"}
               <small>
                 {i.skipped} sprunget over · {i.duplicates} dubletter
               </small>
             </span>
-            <b>{money(i.total, true)}</b>
+            <b>
+              {i.source === "Nordnet" ? i.n + " poster" : money(i.total, true)}
+            </b>
           </button>
           <button
             aria-label={"Fjern " + i.account}
@@ -365,7 +485,7 @@ export function ImportList({ book, refresh, openBatch, upload }) {
           </button>
         </div>
       ))}
-      {!book.imports.length && (
+      {!imports.length && (
         <button onClick={upload}>
           <Upload size={17} />
           Importér det første kontoudtog
@@ -374,9 +494,11 @@ export function ImportList({ book, refresh, openBatch, upload }) {
       {remove && (
         <Dialog title="Fjern import?" close={() => setRemove(null)}>
           <p>
-            Alle {remove.n} posteringer fra {remove.account} og dine ændringer
-            til dem bliver slettet. Hvis andre filer indeholdt dubletter af
-            disse poster, skal du importere filerne igen.
+            Importen fra {remove.account} og dine ændringer til den bliver
+            slettet. Overførsler kan blive synlige igen. Hvis andre filer
+            indeholdt dubletter af disse poster, skal du importere filerne igen.
+            {["Danske Bank", "Bank Norwegian · API"].includes(remove.source) &&
+              " En ny synkronisering kan hente posterne igen."}
           </p>
           <button className="dark block" onClick={undo}>
             Fjern import
@@ -389,7 +511,9 @@ export function ImportList({ book, refresh, openBatch, upload }) {
 }
 
 export function Edit({ entry, book, close, refresh }) {
-  const [category, setCategory] = useState(entry.category),
+  const bulk = !!entry.ids;
+  const [category, setCategory] = useState(entry.category ?? ""),
+    [status, setStatus] = useState(""),
     [draft, setDraft] = useState(null),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false),
@@ -407,18 +531,28 @@ export function Edit({ entry, book, close, refresh }) {
     setError("");
     try {
       if (!saved) {
-        await api(
-          "expense/" + entry.id,
-          {
-            category: draft ? { name: draft.name, style } : category,
-            exclude,
-            remember,
-          },
-          "PATCH",
-        );
+        const target = draft ? { name: draft.name, style } : category;
+        if (bulk) {
+          await api(
+            "expenses",
+            {
+              ids: entry.ids,
+              category: target || undefined,
+              exclude: status ? status === "exclude" : undefined,
+            },
+            "PATCH",
+          );
+        } else {
+          await api(
+            "expense/" + entry.id,
+            { category: target, exclude, remember },
+            "PATCH",
+          );
+        }
         setSaved(true);
       }
       await refresh();
+      if (bulk) entry.clearSelection();
       close();
     } catch (e) {
       setError(e.message);
@@ -428,22 +562,28 @@ export function Edit({ entry, book, close, refresh }) {
   }
   return (
     <Dialog
-      title="Postering"
+      title={
+        bulk
+          ? `Rediger ${entry.ids.length} ${entry.ids.length === 1 ? "postering" : "posteringer"}`
+          : "Postering"
+      }
       close={() => !busy && close()}
       variant={draft ? "manageDialog expenseDialog" : "expenseDialog"}
     >
-      <div className="expenseSummary">
-        <div>
-          <h3>{entry.merchant}</h3>
-          <small>
-            {shortDate(entry.day)} · {entry.account}
-          </small>
+      {!bulk && (
+        <div className="expenseSummary">
+          <div>
+            <h3>{entry.merchant}</h3>
+            <small>
+              {shortDate(entry.day)} · {entry.account}
+            </small>
+          </div>
+          <h2>
+            {money(entry.cents, true)}
+            {entry.cents < 0 && <small>tilbagebetalt</small>}
+          </h2>
         </div>
-        <h2>
-          {money(entry.cents, true)}
-          {entry.cents < 0 && <small>tilbagebetalt</small>}
-        </h2>
-      </div>
+      )}
       <fieldset className="expenseFields" disabled={busy || saved}>
         {draft ? (
           <>
@@ -470,38 +610,55 @@ export function Edit({ entry, book, close, refresh }) {
             <CategoryPicker
               book={book}
               value={category}
+              emptyOption={bulk ? "Behold nuværende kategori" : undefined}
               onChange={setCategory}
               onCreate={(name) => changeDraft({ name })}
             />
           </div>
         )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-          />
-          Brug kategorien til alle tidligere og fremtidige posteringer med samme
-          beskrivelse
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={exclude}
-            onChange={(e) => setExclude(e.target.checked)}
-          />
-          Udelad fra udgifter {entry.excluded ? " · " + da(entry.excluded) : ""}
-        </label>
-        <small>
-          Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
-          posteringen igen.
-        </small>
+        {bulk ? (
+          <label>
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Behold nuværende status</option>
+              <option value="exclude">Udelad fra udgifter</option>
+              <option value="include">Medregn i udgifter</option>
+            </select>
+          </label>
+        ) : (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              Brug kategorien til alle tidligere og fremtidige posteringer med
+              samme beskrivelse
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={exclude}
+                onChange={(e) => setExclude(e.target.checked)}
+              />
+              Udelad fra udgifter{" "}
+              {entry.excluded ? " · " + da(entry.excluded) : ""}
+            </label>
+            <small>
+              Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
+              posteringen igen.
+            </small>
+          </>
+        )}
       </fieldset>
       <div className="expenseSave">
         {error && <p role="alert">{error}</p>}
         <button
           className="dark block"
-          disabled={busy || (draft && !draft.name.trim())}
+          disabled={
+            busy || (draft ? !draft.name.trim() : bulk && !category && !status)
+          }
           onClick={submit}
         >
           {busy
@@ -519,6 +676,7 @@ export function Edit({ entry, book, close, refresh }) {
 
 export function Chat({
   review,
+  history,
   llm,
   periodName,
   messages,
@@ -550,7 +708,9 @@ export function Chat({
               alle ændringer.
             </p>
             {[
-              "Hvad har ændret sig siden forrige periode?",
+              history
+                ? "Hvordan afviger vores udgifter fra vores typiske forbrug?"
+                : "Hvad har ændret sig siden forrige periode?",
               "Hvilke posteringer mangler en kategori?",
               "Opret en kategori til kæledyr",
             ].map((q) => (

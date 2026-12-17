@@ -1,62 +1,39 @@
-import { daysBetween, addDays, previousLabel } from "./periods";
-import { useState } from "react";
-import { Info, Sparkles, ArrowDown, ArrowUp } from "lucide-react";
+import {
+  daysBetween,
+  addDays,
+  comparisons,
+  comparisonLabel,
+  calendarPeriod,
+  lastMonths,
+} from "./periods";
+import { useState, useMemo } from "react";
+import { Info, ChevronRight } from "lucide-react";
 import { money, More, monthName, shortDate, Dialog } from "./shared";
-import { CategoryIcon, categoryStyle, otherGroup } from "./Category";
-
-function series(start, end, book) {
-  // Keep the line flat between purchases without allocating a row per day.
-  const changes = new Map();
-  let through = "";
-  for (const r of book.rows) {
-    if (r.excluded || r.day < start || r.day > end) continue;
-    changes.set(r.day, (changes.get(r.day) ?? 0) + r.cents);
-    if (r.day > through) through = r.day;
-  }
-  for (const f of book.imports) {
-    if (f.start <= end && f.end >= start && f.end > through)
-      through = f.end > end ? end : f.end;
-  }
-  const points = [];
-  if (!changes.has(start) && through) points.push({ day: 0, value: 0 });
-  let balance = 0;
-  for (const day of [...changes.keys()].sort()) {
-    const n = daysBetween(start, day);
-    if (n > 0 && (!points.length || points.at(-1).day < n - 1))
-      points.push({ day: n - 1, value: balance });
-    balance += changes.get(day);
-    points.push({ day: n, value: balance });
-  }
-  const last = through ? daysBetween(start, through) : -1;
-  if (last >= 0 && points.at(-1)?.day !== last)
-    points.push({ day: last, value: balance });
-  return points;
-}
-
-function partiallyCovered({ start, end }, imports) {
-  const sources = new Map();
-  for (const f of imports) {
-    const key = JSON.stringify([f.source, f.account]);
-    if (!sources.has(key)) sources.set(key, []);
-    sources.get(key).push(f);
-  }
-  for (const files of sources.values()) {
-    let next = start;
-    for (const file of files.sort((a, b) => a.start.localeCompare(b.start))) {
-      if (file.start > next) break;
-      if (file.end >= next) next = addDays(file.end, 1);
-    }
-    if (next <= end) return true;
-  }
-  return false;
-}
+import { CategoryIcon, categoryStyle } from "./Category";
+import { spendingInsights } from "./insights";
+import {
+  amount,
+  dateRange,
+  HistorySamples,
+  Insight,
+  Savings,
+  SpendingDetail,
+} from "./SpendingInsights";
+import {
+  spendingSeries,
+  monthlySeries,
+  areaPath,
+  columnPath,
+} from "./spendingChart";
 
 function labelsFor(period, days) {
   const { start, kind } = period;
-  if (kind === "year")
+  if (
+    (kind === "year" && days > 90) ||
+    (kind === "rolling" && period.span === 12)
+  )
     return Array.from({ length: 12 }, (_, i) => {
-      const date =
-        start.slice(0, 4) + "-" + String(i + 1).padStart(2, "0") + "-01";
+      const date = calendarPeriod("month", start, i).start;
       return {
         day: daysBetween(start, date),
         label: new Date(date).toLocaleDateString("da-DK", {
@@ -64,12 +41,12 @@ function labelsFor(period, days) {
           timeZone: "UTC",
         }),
       };
-    });
+    }).filter((tick) => tick.day < days);
   const ticks = [];
   const month = kind === "month";
   const step = month ? 2 : Math.ceil(days / 10);
   for (let n = 0; n < days; n += step) {
-    if (days > 8 && n > days - 1 - step * 0.48) break;
+    if (days > 8 && n !== days - 1 && n > days - 1 - step * 0.48) break;
     const date = addDays(start, n);
     const d = new Date(date);
     const label =
@@ -101,68 +78,301 @@ function labelsFor(period, days) {
   }
   return ticks;
 }
-function Chart({ period, book, report }) {
-  const [hover, setHover] = useState(null);
-  const current = series(period.start, period.end, book);
-  const last =
-    report.last === null
-      ? []
-      : series(report.previous_start, report.previous_end, book);
-  const days = daysBetween(period.start, period.end) + 1;
-  const width = Math.max(days - 1, last.at(-1)?.day ?? 0, 1);
-  const values = [...current, ...last].map((p) => p.value);
-  const min = Math.min(0, ...values),
-    max = Math.max(0, ...values);
+function monthTicks(points) {
+  const count = points.length;
+  const stride = Math.ceil(count / (count > 12 ? 7 : 12));
+  return points
+    .filter((p) => p.day % stride === 0)
+    .map(({ day, start }) => ({
+      day,
+      label: new Date(start).toLocaleDateString("da-DK", {
+        timeZone: "UTC",
+        month: "short",
+        year: count > 12 ? "2-digit" : undefined,
+      }),
+    }));
+}
+
+function monthLabel(point) {
+  return point.partial
+    ? dateRange(point.start, point.end)
+    : monthName(point.start.slice(0, 7));
+}
+
+function chartLayout(book, report, monthly) {
+  const {
+    points: current,
+    bands,
+    min: lower,
+    max: upper,
+    last: monthlyLast,
+  } = monthly
+    ? monthlySeries(book, report)
+    : spendingSeries(report.start, report.end, book, true);
+  const last = monthly
+    ? monthlyLast
+    : report.baseline
+      ? (report.baseline.series ?? []).map((value, day) => ({ day, value }))
+      : report.last === null
+        ? []
+        : spendingSeries(report.previous_start, report.previous_end, book)
+            .points;
+  const days = monthly
+    ? current.length
+    : daysBetween(report.start, report.end) + 1;
+  const width = Math.max(days - 1, last.at(-1)?.day ?? 0);
+  const min = last.reduce((n, p) => Math.min(n, p.value), lower);
+  const max = last.reduce((n, p) => Math.max(n, p.value), upper);
   const extent = Math.max(100, max - min);
   const step = 10 ** Math.floor(Math.log10(extent / 5));
   const unit = [1, 2, 2.5, 5, 10].find((n) => n * step >= extent / 8) * step;
   const top = Math.ceil((max || (!min ? 100 : 0)) / unit),
     bottom = Math.floor(min / unit);
-  const x = (d) => (d * 100) / width,
+  const x = monthly
+      ? (d) => ((d + 0.5) * 100) / days
+      : (d) => (width ? (d * 100) / width : 50),
     y = (v) => (100 * (top - v / unit)) / (top - bottom);
+  // A single date occupies one column. Keep the date and marker centered.
+  const span = (points) =>
+    !monthly && !width && points.length
+      ? [
+          { ...points[0], day: 0 },
+          { ...points[0], day: 1 },
+        ]
+      : points;
+  const pathX = monthly || width ? x : (day) => day * 100;
   const line = (a) =>
-    a.map((v, i) => (i ? "L" : "M") + x(v.day) + " " + y(v.value)).join(" ");
-  function valueAt(points) {
-    if (!points.length || hover > points.at(-1).day) return null;
-    return points.findLast((p) => p.day <= hover)?.value ?? 0;
+    span(a)
+      .map((v, i, points) =>
+        v.value == null
+          ? ""
+          : (points[i - 1]?.value != null ? "L" : "M") +
+            pathX(v.day) +
+            " " +
+            y(v.value),
+      )
+      .join(" ");
+  const layers = bands.map(({ category, values }) => ({
+    category,
+    values,
+    label: book.labels[category],
+    color: categoryStyle(book, category).color,
+    path: monthly
+      ? columnPath(values, x, y, days)
+      : areaPath(span(values), pathX, y),
+  }));
+  return {
+    current,
+    last,
+    days,
+    width,
+    top,
+    bottom,
+    unit,
+    x,
+    y,
+    layers,
+    currentLine: line(current),
+    comparisonLine: line(last),
+    refunds: lower < 0,
+  };
+}
+
+function SpendingChart({ period, book, report, dates, changePeriod }) {
+  const [monthly, setMonthly] = useState(false);
+  const [automatic, setAutomatic] = useState(null);
+  const tooLong = monthly && daysBetween(report.start, report.end) > 36525;
+  const layout = useMemo(
+    () => (tooLong ? null : chartLayout(book, report, monthly)),
+    [book, report, monthly, tooLong],
+  );
+  function switchView(next) {
+    if (next === monthly) return;
+    if (
+      next &&
+      period.kind === "month" &&
+      period.start === calendarPeriod("month").start
+    ) {
+      const rolling = lastMonths(12);
+      setAutomatic({ rolling, original: period });
+      changePeriod(rolling);
+    } else {
+      if (!next && period === automatic?.rolling)
+        changePeriod(automatic.original);
+      setAutomatic(null);
+    }
+    setMonthly(next);
   }
   return (
     <div className="chart">
-      <div className="key">
-        <span>Valgt periode i alt</span>
-        {last.length > 0 && <span>{previousLabel[period.kind]} i alt</span>}
+      <div className="chartHeader">
+        <div className="key">
+          <span>{dates[0]}</span>
+          {layout?.last.length > 0 && <span>{dates[1]}</span>}
+        </div>
+        <div className="chartMode" role="group" aria-label="Vis forbrug">
+          <button
+            type="button"
+            aria-pressed={!monthly}
+            onClick={() => switchView(false)}
+          >
+            Akkumuleret
+          </button>
+          <button
+            type="button"
+            aria-pressed={monthly}
+            onClick={() => switchView(true)}
+          >
+            Pr. måned
+          </button>
+        </div>
       </div>
+      {tooLong ? (
+        <p>Vælg en kortere periode for at se forbrug pr. måned.</p>
+      ) : (
+        <Chart
+          key={JSON.stringify([
+            report.start,
+            report.end,
+            book.comparison,
+            report.category_filter,
+            monthly,
+          ])}
+          {...{ period, report, dates, layout, monthly }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Chart({ period, report, dates, monthly, layout }) {
+  const [hover, setHover] = useState(null);
+  const [highlight, setHighlight] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const {
+    current,
+    last,
+    days,
+    width,
+    top,
+    bottom,
+    unit,
+    x,
+    y,
+    layers,
+    currentLine,
+    comparisonLine,
+    refunds,
+  } = layout;
+  const ticks = useMemo(
+    () => (monthly ? monthTicks(current) : labelsFor(period, days)),
+    [period, days, monthly, current],
+  );
+  const day = hover?.day ?? current.at(-1)?.day ?? 0;
+  const active = highlight ?? hover?.category;
+  const focused = layers.find((layer) => layer.category === active);
+  const pointIndex =
+    day > (current.at(-1)?.day ?? -1)
+      ? -1
+      : current.findLastIndex((p) => p.day <= day);
+  const point = current[pointIndex];
+  const total = point?.value;
+  const amountAt = (layer) =>
+    total == null ? null : layer.values[pointIndex]?.amount;
+  const comparison =
+    day <= last.at(-1)?.day ? last.findLast((p) => p.day <= day)?.value : null;
+  const date = monthly
+    ? monthLabel(point)
+    : shortDate(addDays(period.start, day));
+  const value = monthly && total == null ? "Ingen data" : money(total);
+  const priorLabel =
+    comparison == null
+      ? ""
+      : report.baseline
+        ? "Typisk"
+        : monthly
+          ? monthLabel(last[day])
+          : shortDate(addDays(report.previous_start, day));
+  const partial = monthly && current.some((p) => p.partial || p.incomplete);
+  function inspect(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const fraction = (e.clientX - box.left) / box.width;
+    const index = monthly
+      ? Math.floor(fraction * days)
+      : Math.round(fraction * width);
+    const day = Math.max(0, Math.min(width, index));
+    const category = e.target.dataset.category;
+    setHover((prev) =>
+      prev?.day === day && prev.category === category
+        ? prev
+        : { day, category },
+    );
+  }
+  function navigate(e) {
+    const target = {
+      ArrowLeft: day - 1,
+      ArrowRight: day + 1,
+      Home: 0,
+      End: width,
+    }[e.key];
+    if (e.key === "Escape") {
+      setHover(null);
+      setHighlight(null);
+      return;
+    }
+    if (target === undefined) return;
+    e.preventDefault();
+    setHover({ day: Math.max(0, Math.min(width, target)) });
+  }
+  return (
+    <>
       <div
         className="plot"
-        onPointerLeave={() => setHover(null)}
-        onPointerMove={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          setHover(
-            Math.min(
-              width,
-              Math.max(
-                0,
-                Math.round(((e.clientX - box.left) / box.width) * width),
-              ),
-            ),
-          );
+        tabIndex={0}
+        role="slider"
+        aria-label={monthly ? "Udgifter pr. måned" : "Udgifter pr. dato"}
+        aria-valuemin={0}
+        aria-valuemax={width}
+        aria-valuenow={day}
+        aria-valuetext={[
+          date,
+          value,
+          point?.incomplete && total != null && "Ufuldstændige data",
+          focused && focused.label + " " + money(amountAt(focused)),
+          comparison != null &&
+            (monthly ? priorLabel : dates[1]) + " " + money(comparison),
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        onKeyDown={navigate}
+        onBlur={() => setHover(null)}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== "touch") setHover(null);
         }}
+        onPointerDown={inspect}
+        onPointerMove={inspect}
       >
         {Array.from({ length: top - bottom + 1 }, (_, i) => (
           <div
-            className="gridline"
+            className={refunds && top === i ? "gridline zero" : "gridline"}
             key={i}
             style={{ top: y((top - i) * unit) + "%" }}
           >
             <span>{money((top - i) * unit)}</span>
           </div>
         ))}
-        {labelsFor(period, days).map(({ day, label }, i) => (
+        {ticks.map(({ day, label }, i) => (
           <span
             className={
               "xlabel " +
               (i % 2 && days > 5 ? "minor " : "") +
-              (day === 0 ? "first" : day === width ? "final" : "")
+              (monthly
+                ? "monthTick"
+                : day === 0
+                  ? "first"
+                  : day === width
+                    ? "final"
+                    : "")
             }
             key={day}
             style={{ left: x(day) + "%" }}
@@ -174,49 +384,63 @@ function Chart({ period, book, report }) {
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           role="img"
-          aria-label="Samlede udgifter dag for dag i kroner"
+          aria-label={
+            monthly
+              ? "Nettoudgifter pr. måned i kroner"
+              : "Samlede udgifter dag for dag i kroner"
+          }
         >
-          <defs>
-            <linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
-              <stop stopColor="#629dff" stopOpacity=".5" />
-              <stop offset="100%" stopColor="#95bdff" stopOpacity=".06" />
-            </linearGradient>
-          </defs>
-          {current.length > 0 && (
+          {layers.map((layer) => (
             <path
-              d={
-                line(current) +
-                " L" +
-                x(current.at(-1).day) +
-                " " +
-                y(0) +
-                " L0 " +
-                y(0) +
-                "Z"
-              }
-              fill="url(#wash)"
+              key={layer.category}
+              data-category={layer.category}
+              d={layer.path}
+              fill={layer.color}
+              fillOpacity={!focused ? 0.53 : layer === focused ? 0.87 : 0.19}
+              stroke="var(--paper)"
+              strokeWidth="0.65"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="fill"
             />
-          )}
+          ))}
           <path
-            d={line(last)}
+            pointerEvents="none"
+            d={comparisonLine}
             vectorEffect="non-scaling-stroke"
             fill="none"
-            stroke="#969eae"
+            stroke="var(--muted)"
             strokeWidth="1.8"
             strokeDasharray="5 5"
             strokeLinecap="round"
           />
           <path
-            d={line(current)}
+            pointerEvents="none"
+            d={currentLine}
             vectorEffect="non-scaling-stroke"
             fill="none"
-            stroke="#135cef"
+            stroke="var(--chart-current)"
             strokeWidth="3"
             strokeLinejoin="round"
             strokeLinecap="round"
           />
         </svg>
-        {current.length > 0 && (
+        {monthly &&
+          [last, current].map((points, i) =>
+            points.map((p) =>
+              p.value == null ? null : (
+                <i
+                  key={p.day}
+                  className={
+                    "end monthPoint" +
+                    (i ? "" : " priorPoint") +
+                    (p.incomplete || (i && p.partial) ? " partialPoint" : "")
+                  }
+                  style={{ left: x(p.day) + "%", top: y(p.value) + "%" }}
+                />
+              ),
+            ),
+          )}
+        {!monthly && current.length > 0 && (
           <i
             className="end"
             style={{
@@ -225,101 +449,95 @@ function Chart({ period, book, report }) {
             }}
           />
         )}
-        {hover !== null && (
-          <div className="cursor" style={{ left: x(hover) + "%" }}>
-            <div className={"tooltip " + (hover >= days / 2 ? "flip" : "")}>
-              {hover < days && (
+        {hover && (
+          <>
+            <div className="cursor" style={{ left: x(day) + "%" }} />
+            <div
+              className={"tooltip " + (day >= width / 2 ? "flip" : "")}
+              style={{ "--position": x(day) + "%" }}
+            >
+              {day < days && (
                 <div>
-                  {shortDate(addDays(period.start, hover))} ·{" "}
-                  {money(valueAt(current))}
+                  {date} · {value}
+                  {point?.incomplete && total != null && (
+                    <div>Ufuldstændige data</div>
+                  )}
                 </div>
               )}
-              {last.length > 0 &&
-                hover <=
-                  daysBetween(report.previous_start, report.previous_end) && (
-                  <div>
-                    {shortDate(addDays(report.previous_start, hover))} ·{" "}
-                    {money(valueAt(last))}
-                  </div>
-                )}
+              {comparison != null && (
+                <div>
+                  {priorLabel} · {money(comparison)}
+                </div>
+              )}
+              {focused && total != null && (
+                <div className="bandValue">
+                  <i style={{ background: focused.color }} />
+                  <span>{focused.label}</span> {money(amountAt(focused))}
+                </div>
+              )}
             </div>
-          </div>
+          </>
         )}
       </div>
-    </div>
-  );
-}
-
-function Ring({ groups, total, count }) {
-  let offset = 0;
-  const pos = groups.reduce(
-    (s, g) => s + Math.max(0, g.positive ?? g.total),
-    0,
-  );
-  return (
-    <div className="ring">
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        {groups.map((g) => {
-          const share = pos
-            ? (Math.max(0, g.positive ?? g.total) / pos) * 100
-            : 0;
-          const part = (
-            <circle
-              key={g.more ? "group" : "cat:" + g.name}
-              cx="60"
-              cy="60"
-              r="49"
-              fill="none"
-              pathLength="100"
-              stroke={g.appearance.color}
-              strokeWidth="20"
-              strokeDasharray={
-                Math.max(
-                  0,
-                  share - (share === 100 ? 0 : Math.min(0.44, share * 0.25)),
-                ) + " 100"
+      {layers.length > 0 && (
+        <div className="bandKey" aria-label="Farver for kategorier">
+          {(expanded ? layers : layers.slice(0, 5)).map((layer) => (
+            <button
+              key={layer.category}
+              type="button"
+              className="plain"
+              aria-pressed={highlight === layer.category}
+              data-active={focused === layer}
+              onClick={() =>
+                setHighlight(
+                  highlight === layer.category ? null : layer.category,
+                )
               }
-              strokeDashoffset={-offset}
-              transform="rotate(-90 60 60)"
-            />
-          );
-          offset += share;
-          return part;
-        })}
-      </svg>
-      <div>
-        <strong>{money(total)}</strong>
-        <small>
-          {count} {count === 1 ? "kategori" : "kategorier"}
+            >
+              <i style={{ background: layer.color }} />
+              <span>{layer.label}</span>
+              {(highlight === layer.category || expanded) && (
+                <b>{money(amountAt(layer))}</b>
+              )}
+            </button>
+          ))}
+          {layers.length > 5 && (
+            <button
+              className="plain bandMore"
+              aria-expanded={expanded}
+              onClick={() => {
+                setExpanded(!expanded);
+                setHighlight(null);
+              }}
+            >
+              {expanded ? "Vis færre" : "+" + (layers.length - 5) + " flere"}
+            </button>
+          )}
+        </div>
+      )}
+      {partial && (
+        <small className="refundNote">
+          Åbne punkter viser delvise måneder. Huller i den blå linje betyder, at
+          der mangler data.
         </small>
-      </div>
-    </div>
+      )}
+      {refunds && (
+        <small className="refundNote">
+          Beløb under nul er nettotilbagebetalinger. Den blå linje viser
+          nettoudgiften.
+        </small>
+      )}
+    </>
   );
 }
 
-function idea(groups, labels) {
-  const flexible =
-    groups.find(
-      (g) =>
-        ["Dining & takeaway", "Groceries"].includes(g.name) && g.total > 1000,
-    ) ??
-    groups.find(
-      (g) =>
-        ["Shopping", "Leisure", "Subscriptions"].includes(g.name) &&
-        g.total > 1000,
-    );
-  if (!flexible)
-    return "Gennemgå de største udgifter, og vælg, hvilke I vil ændre næste måned.";
-  const rate = flexible.name === "Groceries" ? 5 : 10;
+function Change({ difference }) {
+  if (difference === null) return <span>—</span>;
   return (
-    "Hvis I bruger " +
-    rate +
-    " % mindre på " +
-    labels[flexible.name].toLowerCase() +
-    ", kan I spare " +
-    money(Math.round((flexible.total * rate) / 100), true) +
-    " ud af periodens " +
-    money(flexible.total, true)
+    <b className={difference > 0 ? "up" : difference < 0 ? "down" : ""}>
+      {difference > 0 ? "+" : difference < 0 ? "−" : ""}
+      {amount(Math.abs(difference))}
+    </b>
   );
 }
 
@@ -327,155 +545,211 @@ export function Overview({
   book,
   period,
   report,
+  changeComparison,
+  changePeriod,
   openCategory,
   ask,
   children,
 }) {
   const [detail, setDetail] = useState("");
+  const { baseline } = report;
   const groups = Object.entries(report.categories).map(([name, data]) => ({
     name,
     ...data,
+    last: baseline
+      ? baseline.total === null
+        ? null
+        : (baseline.categories[name] ?? 0)
+      : data.last,
     appearance: categoryStyle(book, name),
   }));
-  const active = groups.filter((g) => g.total !== 0);
-  const shown =
-    active.length <= 6
-      ? active
-      : [
-          ...active.slice(0, 5),
-          {
-            name: "Øvrige kategorier",
-            total: active.slice(5).reduce((s, c) => s + c.total, 0),
-            appearance: otherGroup,
-            more: true,
-            positive: active
-              .slice(5)
-              .reduce((s, c) => s + Math.max(0, c.total), 0),
-          },
-        ];
-  const diff = report.last === null ? null : report.total - report.last;
-  const Delta = diff < 0 ? ArrowDown : ArrowUp;
-  const suggestion = idea(active, book.labels);
-  const partial = partiallyCovered(period, book.imports);
-  const prior = previousLabel[period.kind];
-  const year = period.end.slice(0, 4);
-  const selectedDates = shortDate(period.start) + " – " + shortDate(period.end);
-  const previousDates =
-    shortDate(report.previous_start) + " – " + shortDate(report.previous_end);
+  const [sort, setSort] = useState("total");
+  const {
+    complete,
+    comparable,
+    reference,
+    weights,
+    focus,
+    direction,
+    example,
+  } = useMemo(() => spendingInsights(book), [book]);
+  const active = groups.filter(
+    (g) => g.total !== 0 || (comparable && g.last !== 0),
+  );
+  const order = comparable ? sort : "total";
+  if (order === "change")
+    active.sort((a, b) => b.total - b.last - (a.total - a.last));
+  const prior = comparisonLabel(period, book.comparison);
+  const year = report.end.slice(0, 4);
+  const selectedDates = dateRange(report.start, report.end);
+  const previousDates = baseline
+    ? prior
+    : dateRange(report.previous_start, report.previous_end);
+  const dates = [selectedDates, previousDates];
+  // The final month may use a shorter prefix of the same historical months.
+  const samples = baseline?.segments.flatMap((s) => s.samples) ?? [];
+  const historyCount = new Set(samples.map((s) => s.start)).size;
+  const ranges = [report, ...samples];
+  const close = () => setDetail("");
+  let evidence = detail === "focus" ? focus : null;
+  if (detail.category) {
+    const rows = book.rows.filter(
+      (r) => !r.excluded && r.category === detail.category,
+    );
+    evidence = {
+      name: book.labels[detail.category],
+      category: detail.category,
+      last: groups.find((g) => g.name === detail.category)?.last,
+      current: rows.filter((r) => r.day >= report.start && r.day <= report.end),
+      previous: rows.filter((r) =>
+        weights
+          ? weights.has(r.day)
+          : r.day >= report.previous_start && r.day <= report.previous_end,
+      ),
+    };
+  }
   return (
     <>
       <div className="panel hero">
         <div className="summary">
           <div className="label">
-            Udgifter i alt
+            {period.end === report.end
+              ? "Udgifter i alt"
+              : "Udgifter indtil nu"}
             <button
               className="plain"
               aria-label="Om datagrundlaget"
               onClick={() => setDetail("coverage")}
             >
               <Info size={16} />
-              {partial ? "Ufuldstændige data" : "Datagrundlag"}
+              {!complete ? "Ufuldstændige data" : "Datagrundlag"}
             </button>
           </div>
           <strong className="big" title={money(report.total, true)}>
             {money(report.total)}
           </strong>
           <div className="delta">
-            {!report.count ? (
+            {!report.count && !comparable ? (
               "Ingen udgifter i perioden"
-            ) : diff === null ? (
-              "Ingen data fra " + prior.toLowerCase()
-            ) : diff === 0 ? (
-              "Som " + prior.toLowerCase()
+            ) : baseline && reference === null ? (
+              baseline.mode === "all" ? (
+                "Vælg en kortere periode for at sammenligne."
+              ) : (
+                "Der mangler historik til at beregne typisk forbrug."
+              )
+            ) : reference === null ? (
+              "Ingen data at sammenligne med"
+            ) : !complete ? (
+              baseline ? (
+                "Der mangler data for den valgte periode."
+              ) : (
+                "Filerne dækker ikke begge perioder."
+              )
             ) : (
               <>
-                <b className={diff > 0 ? "up" : ""}>
-                  <Delta size={19} />
-                  {report.last > 0
-                    ? Math.abs((diff / report.last) * 100).toLocaleString(
-                        "da-DK",
-                        { maximumFractionDigits: 1 },
-                      ) + "% "
-                    : ""}
-                  ({diff > 0 ? "+" : "−"}
-                  {money(Math.abs(diff))})
-                </b>{" "}
-                ift. {prior.toLowerCase()}
+                <Change difference={report.total - reference} /> i forhold til{" "}
+                {baseline ? "typisk forbrug" : previousDates}
               </>
             )}
           </div>
+          <Insight
+            history={baseline}
+            focus={focus}
+            direction={direction}
+            show={() => setDetail("focus")}
+          />
           <div className="comparisons">
-            {[
-              [prior, report.last],
-              ["Gns. pr. måned i " + year, report.average],
-              ["Median pr. måned i " + year, report.median],
-            ].map(([label, v]) => (
-              <button
-                key={label}
-                className="plain"
-                onClick={() => setDetail("coverage")}
+            <div className="comparisonChoice">
+              <label htmlFor="comparison">Sammenlign med</label>
+              <select
+                id="comparison"
+                title={previousDates}
+                value={book.comparison}
+                onChange={(event) => changeComparison(event.target.value)}
               >
-                <span>{label}</span>
-                <b title={money(v, true)}>{money(v)}</b>
-              </button>
-            ))}
+                {Object.entries(comparisons).map(([value, name]) => (
+                  <option value={value} key={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <b title={money(reference, true)}>{money(reference)}</b>
+            </div>
+            {baseline && baseline.mode !== "all" && (
+              <small>
+                {historyCount
+                  ? `Baseret på ${historyCount} tidligere ${baseline.mode === "months" ? "måneder" : "perioder"}`
+                  : "Kræver mindst 3 dækkede perioder"}
+              </small>
+            )}
+            {!baseline && reference === null && <small>{previousDates}</small>}
           </div>
         </div>
-        <Chart key={period.start + period.end} {...{ period, book, report }} />
+        <SpendingChart {...{ period, book, report, dates, changePeriod }} />
       </div>
       <div className="pair">
         <section className="panel bycat">
           <div className="section">
-            <h2>Udgifter pr. kategori</h2>
+            <h2>Kategorier</h2>
+            {comparable && (
+              <select
+                aria-label="Sortér kategorier"
+                value={order}
+                onChange={(e) => setSort(e.target.value)}
+              >
+                <option value="total">Største udgift</option>
+                <option value="change">Største stigning</option>
+              </select>
+            )}
             <More onClick={() => setDetail("categories")} />
           </div>
-          <div className="breakdown">
-            {!active.length && (
-              <p className="emptyRange">
-                Ingen nettoudgifter i den valgte periode.
-              </p>
-            )}
-            {active.length > 0 && (
-              <Ring groups={shown} count={active.length} total={report.total} />
-            )}
+          {active.length === 0 ? (
+            <p className="emptyRange">
+              Ingen nettoudgifter i den valgte periode.
+            </p>
+          ) : (
             <div className="legend">
-              {shown.map((g) => (
+              <div className="categoryColumns">
+                <span>Kategori</span>
+                <span>Udgifter</span>
+                <span>Ændring</span>
+              </div>
+              {active.slice(0, 6).map((g) => (
                 <button
-                  className="plain"
-                  key={g.more ? "group" : "cat:" + g.name}
-                  onClick={() =>
-                    g.more ? setDetail("categories") : openCategory(g.name)
-                  }
+                  className="plain categoryColumns"
+                  key={g.name}
+                  onClick={() => setDetail({ category: g.name })}
                 >
-                  <CategoryIcon appearance={g.appearance} />
-                  <span>{g.more ? g.name : book.labels[g.name]}</span>
-                  <b>{money(g.total)}</b>
+                  <span>
+                    <CategoryIcon appearance={g.appearance} />
+                    {book.labels[g.name]}
+                  </span>
+                  <span title={money(g.total, true)}>{money(g.total)}</span>
+                  <Change difference={comparable ? g.total - g.last : null} />
+                  <ChevronRight size={14} />
                 </button>
               ))}
             </div>
-          </div>
+          )}
         </section>
-        <section className="panel idea">
-          <h2>Spareforslag</h2>
-          <p>
-            {report.count
-              ? suggestion
-              : "Vælg en periode med udgifter for at se et spareforslag."}
-          </p>
-          <button
-            disabled={!report.count}
-            onClick={() =>
-              ask(
-                "Giv os to konkrete forslag til, hvordan vi kan spare på dette område. " +
-                  suggestion,
-              )
-            }
-          >
-            <Sparkles size={17} />
-            Udforsk med Fjord
-          </button>
-        </section>
+        <Savings
+          key={JSON.stringify([
+            report.start,
+            report.end,
+            example?.shop.name,
+            example?.category,
+            example?.baseline,
+            example?.alternative,
+          ])}
+          {...{ example, book, ask }}
+        />
       </div>
+      {evidence && (
+        <SpendingDetail
+          group={evidence}
+          {...{ book, dates, close, openCategory }}
+        />
+      )}
       {children}
       {detail === "coverage" && (
         <Dialog title="Datagrundlag" close={() => setDetail("")}>
@@ -484,17 +758,45 @@ export function Overview({
             <br />
             {selectedDates}
           </p>
-          <p>
-            <b>{prior}</b>
-            <br />
-            {previousDates}
-          </p>
+          {report.category_filter && (
+            <p>
+              <b>Valgte kategorier</b>
+              <br />
+              {report.category_filter.map((key) => book.labels[key]).join(", ")}
+            </p>
+          )}
+          {baseline ? (
+            <>
+              <h3>
+                {prior} · {amount(reference)}
+              </h3>
+              <HistorySamples book={book} />
+            </>
+          ) : (
+            <p>
+              <b>{prior}</b>
+              <br />
+              {previousDates}
+            </p>
+          )}
           <p>
             Udgifterne følger købsdatoen, og tilbagebetalinger på kortet er
             trukket fra. Grafen stopper på den seneste importerede dato. Hvis
-            der mangler kontoudtog, kan sammenligningen med den forrige periode
-            være misvisende.
+            der mangler kontoudtog, kan sammenligningen være misvisende.
+            {!baseline &&
+              report.previous_end >= period.start &&
+              " Perioderne overlapper. Køb på fælles datoer indgår i begge beløb."}
           </p>
+          <div className="list">
+            <div>
+              Gns. pr. måned i {year}
+              <b>{money(report.average, true)}</b>
+            </div>
+            <div>
+              Median pr. måned i {year}
+              <b>{money(report.median, true)}</b>
+            </div>
+          </div>
           <p>
             Gennemsnit og median for {year} bygger på {report.months.length}{" "}
             måneder med udgifter. Måneder med ufuldstændige data tæller med.
@@ -508,15 +810,25 @@ export function Overview({
               </div>
             ))}
           </div>
-          <h3>Filer for begge perioder</h3>
-          {report.coverage.map((i, n) => (
+          <h3>
+            {baseline
+              ? "Filer for perioden og beregningsgrundlaget"
+              : "Filer for begge perioder"}
+          </h3>
+          {(baseline
+            ? book.imports.filter((file) =>
+                ranges.some((r) => file.start <= r.end && file.end >= r.start),
+              )
+            : report.coverage
+          ).map((i, n) => (
             <p key={n}>
               {i.account} · {shortDate(i.start)} – {shortDate(i.end)}
             </p>
           ))}
           <small>
             Datoerne viser fakturaperioden eller den første og sidste bogførte
-            post i CSV-filen. Købsdatoer kan ligge uden for fakturaperioden.
+            post i CSV-filen. For bankforbindelser vises den hentede periode.
+            Købsdatoer kan ligge uden for fakturaperioden.
           </small>
         </Dialog>
       )}
@@ -527,22 +839,25 @@ export function Overview({
           close={() => setDetail("")}
         >
           <p>
-            {selectedDates} sammenlignes med {previousDates}. Gennemsnit og
-            median pr. måned bygger på {report.months.length} importerede
-            måneder i {year}, også måneder med ufuldstændige data. Kategorier
-            uden udgifter i en måned tæller som nul.
+            {selectedDates} sammenlignes med{" "}
+            {baseline ? "typisk forbrug" : previousDates}. Gennemsnit og median
+            pr. måned bygger på {report.months.length} importerede måneder i{" "}
+            {year}, også måneder med ufuldstændige data. Kategorier uden
+            udgifter i en måned tæller som nul.
           </p>
           <div className="matrix">
             <div>
               <span>Kategori</span>
               <span title={selectedDates}>Valgt</span>
-              <span title={previousDates}>Forrige</span>
+              <span title={previousDates}>
+                {baseline ? "Typisk" : "Tidligere"}
+              </span>
               <span>Gns.</span>
               <span>Median</span>
             </div>
             {groups.map((g) => (
               <button
-                key={g.more ? "group" : "cat:" + g.name}
+                key={g.name}
                 className="plain"
                 onClick={() => openCategory(g.name)}
               >
@@ -556,10 +871,7 @@ export function Overview({
               </button>
             ))}
           </div>
-          <p>
-            Beløb i kroner. Diagrammet viser kun kategorier med positive
-            nettoudgifter.
-          </p>
+          <p>Beløb i kroner efter tilbagebetalinger.</p>
         </Dialog>
       )}
     </>

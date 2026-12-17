@@ -59,3 +59,7 @@ compose.override.*
 /setup.sh
 /provision.py
 /Caddyfile
+
+# Local bank consent and account mapping
+enable-banking.json
+enable-banking-norwegian.json

@@ -72,6 +72,94 @@ def test_year_comparisons():
     assert ledger.report("2026-03")["last"] is None
 
 
+def test_comparison_skips_gap_in_report_files_and_chat(client):
+    for day, cost in [("01.03.2025", 10), ("01.07.2025", 50), ("31.03.2026", 30)]:
+        ledger.ingest(csv(f"{day};Netto;-{cost};Udført"), save=True)
+    dates = {
+        "start": "2026-03-01",
+        "end": "2026-03-31",
+        "previous_start": "2025-03-01",
+        "previous_end": "2025-03-31",
+    }
+    report = client.get("/api/book", params=dates).json()["report"]
+    assert (report["total"], report["last"]) == (3000, 1000)
+    assert report["categories"]["Groceries"]["last"] == 1000
+    assert {item["start"] for item in report["coverage"]} == {
+        "2025-03-01",
+        "2026-03-31",
+    }
+    facts, _ = context(**dates)
+    assert facts["previous"] == ["2025-03-01", "2025-03-31"]
+    assert {row[0]: row[3] for row in facts["merchants"]} == {
+        "selected": 1,
+        "previous": 1,
+    }
+    for invalid in ("2025-02-28", "2025-02-29", "2026-03-31", ""):
+        response = client.get("/api/book", params={**dates, "previous_end": invalid})
+        assert response.status_code == 422
+
+
+def test_overlapping_comparisons_include_shared_purchases_in_both_ranges():
+    ledger.ingest(
+        csv(
+            "30.11.2025;Prior;-10;Udført",
+            "01.12.2025;Shared;-20;Udført",
+            "31.10.2026;Shared;-30;Udført",
+            "01.11.2026;Selected;-40;Udført",
+            "01.06.2026;Bank Norwegian;-600;Udført",
+        ),
+        save=True,
+    )
+    dates = {
+        "start": "2025-12-01",
+        "end": "2026-11-30",
+        "previous_start": "2025-11-01",
+        "previous_end": "2026-10-31",
+    }
+    report = ledger.period_report(**dates)
+    assert (report["count"], report["total"], report["last"]) == (3, 9000, 6000)
+    facts, _ = context(**dates)
+    assert {(row[0], row[2], row[3]) for row in facts["merchants"]} == {
+        ("selected", "Shared", 2),
+        ("previous", "Shared", 2),
+        ("selected", "Selected", 1),
+        ("previous", "Prior", 1),
+    }
+
+
+def test_chat_uses_selected_year_over_year_comparison(client, monkeypatch):
+    settings = {"base_url": "https://model.example/v1", "model": "test"}
+    monkeypatch.setenv("LLM_BASE_URL", settings["base_url"])
+    monkeypatch.setenv("LLM_MODEL", settings["model"])
+    ledger.ingest(
+        csv(
+            "01.03.2025;Netto;-10;Udført",
+            "01.02.2026;Netto;-50;Udført",
+            "01.03.2026;Netto;-30;Udført",
+        ),
+        save=True,
+    )
+    monkeypatch.setattr(
+        "model_config.Connection.complete",
+        lambda connection, messages: "I brugte [F2] i [PREVIOUS].",
+    )
+    response = client.post(
+        "/api/chat",
+        json={
+            **settings,
+            "start": "2026-03-01",
+            "end": "2026-03-31",
+            "previous_start": "2025-03-01",
+            "previous_end": "2025-03-31",
+            "messages": [{"role": "user", "content": "Hvad brugte vi sidste år?"}],
+        },
+    )
+    assert (
+        response.json()["answer"]
+        == "I brugte 10,00 kr. i 1. marts 2025 – 31. marts 2025."
+    )
+
+
 def test_invoice_reconciliation(monkeypatch):
     class Page:
         def extract_text(self):
@@ -313,3 +401,81 @@ def test_config_validation(client, monkeypatch):
         ).status_code
         == 403
     )
+
+
+def test_historical_comparison_is_consistent_in_the_book_and_chat(client):
+    ledger.ingest(
+        csv(
+            "01.09.2026;Netto;-100;Udført",
+            "01.10.2026;Netto;-100;Udført",
+            "01.11.2026;Netto;-100;Udført",
+            "17.12.2026;Netto;-150;Udført",
+        ),
+        save=True,
+    )
+    dates = {
+        "start": "2026-12-01",
+        "end": "2026-12-17",
+        "previous_start": "2026-11-01",
+        "previous_end": "2026-11-17",
+        "baseline": "months",
+    }
+    report = client.get("/api/book", params=dates).json()["report"]
+    assert report["baseline"]["total"] == 10000
+    assert report["baseline"]["categories"]["Groceries"] == 10000
+    facts, _ = context(**dates)
+    assert facts["expenses"]["typical"].endswith("100.00 DKK")
+    assert facts["categories"]["Groceries"]["change_from_typical"].endswith("50.00 DKK")
+    dates["end"] = "2026-12-18"
+    facts, _ = context(**dates)
+    assert "change_from_typical" not in facts["expenses"]
+    assert (
+        client.get("/api/book", params={**dates, "baseline": "bad"}).status_code == 422
+    )
+
+
+def test_filter_categories_in_reports_baselines_and_chat_without_changing_rows(client):
+    ledger.ingest(
+        csv(
+            "01.09.2026;Netto;-100;Udført",
+            "01.10.2026;Netto;-100;Udført",
+            "01.11.2026;Netto;-100;Udført",
+            "02.11.2026;DSB;-10000;Udført",
+            "02.12.2026;Netto;-150;Udført",
+            "04.12.2026;Restaurant;-50;Udført",
+            "17.12.2026;DSB;-20;Udført",
+        ),
+        save=True,
+    )
+    dates = {
+        "start": "2026-12-01",
+        "end": "2026-12-17",
+        "previous_start": "2026-11-01",
+        "previous_end": "2026-11-17",
+        "baseline": "months",
+    }
+
+    def get(*keys):
+        return client.get("/api/book", params={**dates, "category": keys}).json()
+
+    full = get()
+    groceries = get("Groceries")
+    assert groceries["rows"] == full["rows"]
+    assert full["report"]["total"] == 22000
+    report = groceries["report"]
+    assert (report["total"], report["count"], report["last"]) == (15000, 1, 10000)
+    assert report["baseline"]["total"] == 10000
+    assert report["baseline"]["series"] == [10000] * 17
+    assert set(report["categories"]) == {"Groceries"}
+    both = get("Groceries", "Dining & takeaway")["report"]
+    assert (both["total"], both["last"], both["count"]) == (20000, 10000, 2)
+    assert both["baseline"]["total"] == 10000
+    dining = get("Dining & takeaway")["report"]
+    assert dining["last"] == dining["baseline"]["total"] == 0
+    assert dining["monthly_totals"]["2026-11"] == 0
+    assert dining["average"] == 1250
+    assert get() == full
+    facts, _ = context(**dates, category_filter={"Groceries"})
+    assert facts["expenses"]["total"].endswith("150.00 DKK")
+    assert facts["expenses"]["typical"].endswith("100.00 DKK")
+    assert {row[2] for row in facts["merchants"]} == {"Netto"}

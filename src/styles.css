@@ -2953,3 +2953,79 @@ main:has(> .investments) {
     --tip-width: 171px;
   }
 }
+
+/* Monthly spending */
+.chartHeader {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.chartHeader .key {
+  gap: 8px 18px;
+}
+.chartMode {
+  display: flex;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 9px;
+}
+.chartMode button {
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  font-weight: 500;
+}
+.chartMode button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.chartMode button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #0002;
+}
+.monthPoint {
+  border: 1px solid var(--paper);
+  width: 8px;
+  height: 8px;
+}
+.monthPoint.priorPoint {
+  width: 6px;
+  height: 6px;
+  background: var(--muted);
+}
+.monthPoint.partialPoint {
+  background: var(--paper);
+  border: 2px solid var(--chart-current);
+}
+@media (max-width: 1020px) {
+  .chartHeader {
+    margin-left: -60px;
+  }
+  .chartHeader .key {
+    margin: 0;
+  }
+}
+@media (max-width: 650px) {
+  .chartMode {
+    width: 100%;
+  }
+  .chartMode button {
+    flex: 1;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .chartHeader .key {
+    width: 100%;
+    gap: 6px;
+  }
+  .chart .monthTick {
+    font-size: 10px;
+  }
+}

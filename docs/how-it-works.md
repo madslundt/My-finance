@@ -89,6 +89,16 @@ Ved opgradering flyttes eventuelle gamle posteringer i kategorien Udlæg til Uka
 
 I **Spørg Fjord** kan I gå fra spørgsmål om udgifter til at oprette eller omdøbe en kategori, kategorisere køb eller ændre regler i samme samtale. Modellen laver ét forslag ad gangen. Ved en engangsændring kan I vælge datoer, søgetekst og nuværende kategori og eventuelt oprette en ny kategori samtidig. Fjord medtager som udgangspunkt kun medregnede posteringer i den valgte periode. Engangsændringer påvirker hverken regler eller fremtidige importer. Tjek de berørte posteringer, inden I bekræfter. Modellen kan ikke selv godkende forslaget. MCP kan ikke godkende forslag fra chatten.
 
+## Månedlige mål
+
+Hver kategori undtagen **Ukategoriseret** kan have ét valgfrit mål for husstandens nettoudgifter pr. kalendermåned. I månedsvisningen sammenligner Fjord de medregnede udgifter efter tilbagebetalinger med det aktuelle mål, også når I ser på en tidligere måned. Et mål på 0 kr. betyder, at I ønsker at undgå udgifter i kategorien. **Fjern mål** ophæver grænsen. Målet følger kategorien ved omdøbning og bortfalder ved sletning.
+
+Fjord finder de seks seneste afsluttede måneder inden for det sidste år, hvor importerne dækker hele måneden for alle konti. Dækkede måneder uden køb tæller som nul. Hvis kategorien har positive nettoudgifter i mindst tre af månederne og en positiv median, kan I bruge medianen som mål. Beregningen følger den aktuelle dato i Danmark uanset den valgte periode.
+
+Vælg **Foreslå mål for alle kategorier** under **Kategorier**. Fjord sender kategorinavne, gemte mål, de anvendte måneder og beregnede muligheder til modelserveren i én forespørgsel. Chatten følger det aktuelle kategorifilter. Modellen kan foreslå medianen eller et beløb 5 % eller 10 % under den. Fjord beregner beløbet i øre. Mangler et brugbart svar, kan I stadig vælge den lokale median.
+
+Ingen forslag er markeret på forhånd. **Vælg alle forslag** markerer alle beregnede beløb, også for kategorier med et mål i forvejen. I kan rette beløbene og fravælge enkelte mål. Under **Uden forslag** kan I selv angive og markere et beløb. **Gem valgte mål** gemmer kun de markerede mål. Hvis en valgt kategori er omdøbt eller slettet, eller nogen har ændret et af de valgte mål, skal I hente forslagene igen.
+
 ## Beregninger
 
 Alle beløb i databasen og i rapporterne er hele øre. En positiv værdi er en udgift. Den danske grænseflade viser beløb i kroner. Fravalgte poster indgår hverken i rapporter, chat eller MCP-resultater.

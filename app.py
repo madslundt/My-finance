@@ -8,8 +8,9 @@ import os
 import re
 from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -20,19 +21,26 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 import bank
-from baseline import BaselineMode
+from baseline import BaselineMode, goal_history
 from categories import (
     DRAFT_PROMPT,
+    GOAL_PROMPT,
     CategoryStyle,
+    GoalChange,
     Plan,
     StalePreview,
+    category_goals,
+    draft_json,
     edit_catalog,
     execute_plan,
+    goal_proposal,
     labels,
     parse_draft,
     remember_exact,
+    save_goal,
 )
 from ledger import (
+    FILE_SOURCES,
     database,
     ingest_statements,
     ledger,
@@ -230,6 +238,12 @@ def health():
     return {"ok": True}
 
 
+def monthly_history(data):
+    return goal_history(
+        data, FILE_SOURCES, datetime.now(ZoneInfo("Europe/Copenhagen")).date()
+    )
+
+
 @app.get("/api/book")
 def book(
     start: str = "",
@@ -240,6 +254,7 @@ def book(
     category: Annotated[list[str] | None, Query()] = None,
 ):
     data = ledger(include_savings=True)
+    data["goal_history"] = monthly_history(data)
     data["llm"] = current().public()
     data["banks"] = bank.connections()
     if start or end or previous_start or previous_end is not None or category:
@@ -527,9 +542,12 @@ class Message(BaseModel):
     content: str = Field(min_length=1, max_length=6000)
 
 
-class Chat(BaseModel):
+class ModelRequest(BaseModel):
     base_url: str
     model: str
+
+
+class Chat(ModelRequest):
     start: str
     end: str
     previous_start: str
@@ -537,6 +555,104 @@ class Chat(BaseModel):
     baseline: BaselineMode | None = None
     category_filter: set[str] | None = None
     messages: list[Message] = Field(min_length=1, max_length=12)
+
+
+def checked_connection(body):
+    conn = current()
+    if not conn.model or not conn.base_url:
+        raise HTTPException(503, "Vælg en sprogmodel under Indstillinger.")
+    if (body.base_url, body.model) != (conn.base_url, conn.model):
+        raise HTTPException(
+            409, "Sprogmodellen er ændret. Genindlæs siden, før I fortsætter."
+        )
+
+    return conn
+
+
+def amount_references():
+    amounts = {}
+
+    def ref(cents):
+        if cents is None:
+            return None
+        index = f"F{len(amounts) + 1}"
+        amounts[index] = cents
+        return f"[{index}] {cents / 100:.2f} DKK"
+
+    return amounts, ref
+
+
+def add_goal_facts(facts, data, ref, category_filter=None):
+    goals = monthly_history(data)
+    facts["monthly_goals"] = {
+        key: ref(value)
+        for key, value in data["goals"].items()
+        if not category_filter or key in category_filter
+    }
+    facts["goal_months"] = goals["months"]
+    facts["goal_options"] = {
+        key: {
+            "median": ref(value),
+            "minus_5": ref((value * 95 + 50) // 100),
+            "minus_10": ref((value * 90 + 50) // 100),
+        }
+        for key, value in goals["medians"].items()
+        if not category_filter or key in category_filter
+    }
+
+
+@app.post("/api/goals/suggest")
+def suggest_goals(body: ModelRequest):
+    data = ledger()
+    facts = {"category_labels": data["labels"]}
+    amounts, ref = amount_references()
+    add_goal_facts(facts, data, ref)
+    choices = {}
+    if facts["goal_options"] and body.model and body.base_url:
+        conn = checked_connection(body)
+        try:
+            raw = conn.complete(
+                [
+                    {"role": "system", "content": GOAL_PROMPT},
+                    {
+                        "role": "user",
+                        "content": "Suggest monthly goals for all categories. Return only JSON. Data:\n"
+                        + json.dumps(facts, ensure_ascii=False),
+                    },
+                ]
+            )
+            draft = draft_json(raw)
+            if (
+                isinstance(draft, dict)
+                and draft.get("action") == "goals"
+                and isinstance(draft.get("choices"), dict)
+            ):
+                choices = draft["choices"]
+        except (ValueError, HTTPException):
+            # Local medians stay available when the model fails. The review
+            # distinguishes them from choices actually made by the model.
+            pass
+    return goal_proposal(choices, facts, amounts)
+
+
+@app.patch("/api/goals")
+def confirm_goals(changes: dict[str, GoalChange]):
+    if not changes or "Uncategorised" in changes:
+        raise HTTPException(422, "Vælg mindst én navngivet kategori.")
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        catalog = labels(db)
+        goals = category_goals(db)
+        for key, change in changes.items():
+            if (
+                catalog.get(key) != change.label
+                or goals.get(key) != change.previous_goal
+            ):
+                raise HTTPException(
+                    409, "En kategori eller et mål er ændret. Hent forslagene igen."
+                )
+            save_goal(db, key, change.goal_cents)
+    return {"count": len(changes)}
 
 
 def context(
@@ -552,14 +668,7 @@ def context(
         baseline=baseline,
         category_filter=category_filter,
     )
-    amounts = {}
-
-    def ref(cents):
-        if cents is None:
-            return None
-        index = f"F{len(amounts) + 1}"
-        amounts[index] = cents
-        return f"[{index}] {cents / 100:.2f} DKK"
+    amounts, ref = amount_references()
 
     def stats(record):
         return {
@@ -634,6 +743,7 @@ def context(
                     category["total"],
                     estimate["categories"].get(name, 0),
                 )
+    add_goal_facts(facts, data, ref, category_filter)
     return facts, amounts
 
 
@@ -745,14 +855,7 @@ def render_reply(answer, amounts, periods=None):
 
 @app.post("/api/chat")
 def chat(body: Chat):
-    conn = current()
-    if not conn.model or not conn.base_url:
-        raise HTTPException(503, "Vælg en sprogmodel under Indstillinger.")
-    if (body.base_url, body.model) != (conn.base_url, conn.model):
-        raise HTTPException(
-            409, "Sprogmodellen er ændret. Genindlæs siden, før I fortsætter."
-        )
-
+    conn = checked_connection(body)
     try:
         facts, amounts = context(
             body.start,
@@ -787,7 +890,7 @@ For plain text answers: Each monetary fact is tagged [F1], [F2], etc. When discu
     for attempt in range(2):
         raw = conn.complete(messages)
         if raw.startswith(("{", "```")):
-            return parse_draft(raw, facts["category_labels"], facts["rules"], periods)
+            return parse_draft(raw, facts, amounts, periods)
         answer = render_reply(raw, amounts, periods)
         if answer:
             return {"answer": answer}

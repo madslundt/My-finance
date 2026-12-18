@@ -717,3 +717,196 @@ def test_rejected_bulk_edits_leave_everything_unchanged(client):
     ):
         assert client.patch("/api/expenses", json=change).status_code == status
         assert ledger.ledger() == before
+
+
+def test_optional_goals_survive_rename_and_clear_without_moving(client):
+    ledger.ingest(record("Netto"), save=True)
+    before = ledger.ledger()
+    assert before["goals"] == {}
+    commit(client, action="goal", category="Groceries", goal_cents=0)
+    assert ledger.ledger() == {**before, "goals": {"Groceries": 0}}
+    commit(client, action="category", category="Groceries", name="Mad")
+    commit(client, action="category", name="Hund")
+    commit(client, action="goal", category="Hund", goal_cents=55099)
+    commit(client, action="category", category="Hund", name="Dyr")
+    assert client.get("/api/book").json()["goals"] == {"Groceries": 0, "Dyr": 55099}
+    deletion = commit(
+        client, action="delete_category", category="Dyr", replacement="Groceries"
+    )
+    assert deletion["previous_goal"] == 55099
+    assert ledger.ledger()["goals"] == {"Groceries": 0}
+    commit(client, action="goal", category="Groceries", goal_cents=None)
+    assert ledger.ledger()["goals"] == {}
+
+
+def test_goal_preview_rejects_stale_or_invalid_changes(client):
+    plan = {"action": "goal", "category": "Groceries"}
+    for invalid in [
+        plan,
+        {**plan, "category": "Missing", "goal_cents": 10},
+        {**plan, "category": "Uncategorised", "goal_cents": 10},
+        {"action": "category", "name": "Mad", "goal_cents": 10},
+        *({**plan, "goal_cents": x} for x in [-1, 0.1, "10", True, 2**53]),
+    ]:
+        assert client.post("/api/categories/preview", json=invalid).status_code == 422
+    proposal = {**plan, "goal_cents": 20000}
+    preview = client.post("/api/categories/preview", json=proposal).json()
+    assert not preview["rows"]
+    assert not ledger.ledger()["goals"]
+    commit(client, **plan, goal_cents=15000)
+    response = client.post(
+        "/api/categories/confirm", json={"plan": proposal, "token": preview["token"]}
+    )
+    assert response.status_code == 409
+    assert ledger.ledger()["goals"] == {"Groceries": 15000}
+
+
+def test_goal_chat_uses_only_eligible_filtered_history(client, chat, monkeypatch):
+    from datetime import date
+
+    from app import context
+    from baseline import goal_history
+
+    monkeypatch.setattr(
+        "app.monthly_history", lambda data: goal_history(data, {}, date(2026, 4, 12))
+    )
+    proposal = {"action": "goal", "category": "Dagligvarer", "basis": "minus_5"}
+    assert "proposal" not in chat("Foreslå et mål", proposal)[0]
+    ledger.ingest(
+        (
+            "Dato;Tekst;Beløb\n"
+            "01.01.2026;Netto;-150\n01.02.2026;Netto;-200\n31.03.2026;Netto;-300\n"
+            "01.04.2026;Netto;-4000"
+        ).encode(),
+        save=True,
+    )
+    commit(client, action="goal", category="Transport", goal_cents=10000)
+    data, facts = chat("Foreslå et mål for dagligvarer", proposal)
+    assert facts["monthly_goals"]["Transport"].endswith("100.00 DKK")
+    assert facts["goal_months"] == ["2026-01", "2026-02", "2026-03"]
+    assert facts["goal_options"]["Groceries"]["median"].endswith("200.00 DKK")
+    assert data["proposal"]["category"] == "Groceries"
+    assert data["proposal"]["goal_cents"] == 19000
+    assert "5 %" in data["answer"]
+    assert ledger.ledger()["goals"] == {"Transport": 10000}
+    for invalid in [
+        {**proposal, "goal_cents": 50000},
+        {**proposal, "basis": "minus_90"},
+        {**proposal, "category": "Transport"},
+    ]:
+        assert "proposal" not in chat("Prøv igen", invalid)[0]
+    commit(client, **data["proposal"])
+    filtered, _ = context(
+        "2026-03-01", "2026-03-31", "2026-02-01", category_filter={"Transport"}
+    )
+    assert not filtered["goal_options"]
+    assert set(filtered["monthly_goals"]) == {"Transport"}
+    assert ledger.ledger()["goals"] == {"Transport": 10000, "Groceries": 19000}
+
+
+def test_suggest_all_goals_once_and_review_a_subset(client, chat, monkeypatch):
+    monkeypatch.setattr(
+        "app.monthly_history",
+        lambda data: {
+            "months": ["2026-01", "2026-02", "2026-03"],
+            "medians": {"Groceries": 120000, "Housing": 900000, "Transport": 31000},
+        },
+    )
+    commit(client, action="goal", category="Transport", goal_cents=0)
+    commit(client, action="category", name="Hund")
+    before = ledger.ledger()
+    calls = []
+    draft = {
+        "action": "goals",
+        "choices": {
+            "Dagligvarer": "minus_5",
+            "Housing": "median",
+            "Transport": 500,
+            "Hund": "minus_10",
+            "Fake": "median",
+        },
+    }
+
+    def complete(self, messages):
+        calls.append(json.loads(messages[-1]["content"].split("Data:\n")[-1]))
+        return json.dumps(draft)
+
+    monkeypatch.setattr("model_config.Connection.complete", complete)
+    body = {"model": "test", "base_url": "http://model.example/v1"}
+    assert (
+        client.post("/api/goals/suggest", json={**body, "model": "old"}).status_code
+        == 409
+    )
+    result = client.post("/api/goals/suggest", json=body).json()
+    assert len(calls) == 1
+    assert set(calls[0]) == {
+        "category_labels",
+        "monthly_goals",
+        "goal_months",
+        "goal_options",
+    }
+    assert ledger.ledger() == before
+    items = {r["category"]: r for r in result["items"]}
+    assert set(items) == set(before["categories"]) - {"Uncategorised"}
+    assert items["Groceries"]["goal_cents"] == 114000
+    assert items["Housing"]["goal_cents"] == 900000
+    assert items["Transport"]["basis"] is None
+    assert items["Transport"]["previous_goal"] == 0
+    assert items["Transport"]["goal_cents"] == 31000
+    assert items["Hund"]["goal_cents"] is None
+    proposal, _ = chat("Foreslå mål for alle kategorier", draft)
+    assert proposal["proposal"] == result
+    changes = {
+        key: {k: items[key][k] for k in ("previous_goal", "label", "goal_cents")}
+        for key in ["Groceries", "Housing"]
+    }
+    changes["Groceries"]["goal_cents"] = 100001
+    assert client.patch("/api/goals", json=changes).json() == {"count": 2}
+    assert ledger.ledger() == {
+        **before,
+        "goals": {"Groceries": 100001, "Housing": 900000, "Transport": 0},
+    }
+
+
+def test_goal_batch_is_atomic_and_validates_selected_categories(client):
+    new = {"label": "Dagligvarer", "previous_goal": None, "goal_cents": 0}
+    commit(client, action="goal", category="Transport", goal_cents=20000)
+    for invalid in [
+        {},
+        {"Uncategorised": {**new, "label": "Ukategoriseret"}},
+        *({"Groceries": {**new, "goal_cents": v}} for v in [None, -1, True, "12", 0.5]),
+    ]:
+        assert client.patch("/api/goals", json=invalid).status_code == 422
+    for key, label in [
+        ("Transport", "Transport"),
+        ("Housing", "Gammelt navn"),
+        ("Slettet", "Slettet"),
+    ]:
+        result = client.patch(
+            "/api/goals", json={"Groceries": new, key: {**new, "label": label}}
+        )
+        assert result.status_code == 409
+        assert ledger.ledger()["goals"] == {"Transport": 20000}
+
+
+def test_batch_medians_when_model_unavailable(client, chat, monkeypatch):
+    monkeypatch.setattr(
+        "app.monthly_history",
+        lambda data: {
+            "months": ["2026-01", "2026-02", "2026-03"],
+            "medians": {"Groceries": 50000},
+        },
+    )
+    monkeypatch.setattr(
+        "model_config.Connection.complete", lambda self, messages: "invalid"
+    )
+    for body in [
+        {"model": "test", "base_url": "http://model.example/v1"},
+        {"model": "", "base_url": ""},
+    ]:
+        result = client.post("/api/goals/suggest", json=body).json()
+        proposed = [r for r in result["items"] if r["goal_cents"] is not None]
+        assert len(proposed) == 1
+        assert proposed[0]["goal_cents"] == 50000
+        assert proposed[0]["basis"] is None
+    assert not ledger.ledger()["goals"]

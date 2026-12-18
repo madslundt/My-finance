@@ -10,6 +10,7 @@ import { useState, useMemo } from "react";
 import { Info, ChevronRight } from "lucide-react";
 import { money, More, monthName, shortDate, Dialog } from "./shared";
 import { CategoryIcon, categoryStyle } from "./Category";
+import { MonthlyGoals } from "./Goals";
 import { spendingInsights } from "./insights";
 import {
   amount,
@@ -549,6 +550,7 @@ export function Overview({
   report,
   changeComparison,
   openCategory,
+  editGoal,
   ask,
   children,
 }) {
@@ -688,6 +690,9 @@ export function Overview({
         </div>
         <SpendingChart {...{ period, book, report, dates }} />
       </div>
+      {period.kind === "month" && (
+        <MonthlyGoals book={book} report={report} edit={editGoal} />
+      )}
       <div className="pair">
         <section className="panel bycat">
           <div className="section">

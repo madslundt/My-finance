@@ -2,6 +2,7 @@ import { Investments } from "./Investments";
 import { Savings } from "./Savings";
 import { Categories, ManageDialog, describePlan } from "./Categories";
 import { Suggestions } from "./Suggestions";
+import { GoalSuggestions } from "./GoalSuggestions";
 import { Settings } from "./Settings";
 import { PeriodPicker } from "./PeriodPicker";
 import { calendarPeriod, periodLabel, wholePeriod } from "./periods";
@@ -200,19 +201,30 @@ function App() {
     if (!book.llm.configured) return go("Indstillinger");
     setChatOpen(true);
   }
+  function ask(question) {
+    if (!book.llm.configured) return go("Indstillinger");
+    close();
+    openChat();
+    send(question);
+  }
   async function savePlan(count, savedPlan) {
     const summary = describePlan(savedPlan, book);
     await refresh();
-    const text = count
-      ? "Gemt · " +
-        count +
-        (count === 1 ? " postering ændret" : " posteringer ændret")
-      : "Gemt";
+    const text =
+      savedPlan.action === "goals"
+        ? count + " mål gemt"
+        : count
+          ? "Gemt · " +
+            count +
+            (count === 1 ? " postering ændret" : " posteringer ændret")
+          : "Gemt";
     if (dialog.chat) {
       const content =
-        savedPlan.action === "category"
-          ? savedCategoryMessage(savedPlan, book)
-          : text + ". " + summary;
+        savedPlan.action === "goals"
+          ? text
+          : savedPlan.action === "category"
+            ? savedCategoryMessage(savedPlan, book)
+            : text + ". " + summary;
       setMessages((old) => [
         ...(old.at(-1)?.proposal === dialog.plan ? old.slice(0, -1) : old),
         { role: "assistant", content, saved: true },
@@ -407,11 +419,10 @@ function App() {
             openCategory={(category) =>
               go("Posteringer", { categories: [category] })
             }
-            ask={(q) => {
-              if (!book.llm.configured) return go("Indstillinger");
-              openChat();
-              send(q);
-            }}
+            ask={ask}
+            editGoal={(category) =>
+              setDialog({ plan: { action: "goal", category } })
+            }
           >
             {table}
           </Overview>
@@ -512,13 +523,23 @@ function App() {
           showMissing={showMissing}
         />
       )}
-      {dialog?.plan && (
-        <ManageDialog
+      {dialog?.plan?.action === "goals" ? (
+        <GoalSuggestions
           initial={dialog.plan}
           book={book}
           close={close}
           complete={savePlan}
         />
+      ) : (
+        dialog?.plan && (
+          <ManageDialog
+            initial={dialog.plan}
+            ask={busy ? null : ask}
+            book={book}
+            close={close}
+            complete={savePlan}
+          />
+        )
       )}
       <ChatDock
         open={chatOpen && book.llm.configured}

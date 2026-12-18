@@ -3064,3 +3064,137 @@ main:has(> .investments, > .savingsHeading) {
 .chartMode button {
   white-space: nowrap;
 }
+
+.catalog .goalButton,
+.savedGoal,
+.clearGoal {
+  color: var(--accent);
+}
+.catalog .goalButton {
+  flex: none;
+  gap: 5px;
+  min-height: 36px;
+  font-size: 13px;
+}
+.goalHint {
+  margin-top: 18px;
+  padding: 14px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.goalHint small {
+  margin-top: 4px;
+}
+.goalHint > div,
+.goalLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.goalHint > div {
+  margin-top: 12px;
+}
+.goalHint button {
+  font-size: 14px;
+}
+.goalList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px 32px;
+  margin-top: 14px;
+}
+button.goalStatus {
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.goalStatus > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.goalLine {
+  justify-content: space-between;
+  align-items: baseline;
+  row-gap: 3px;
+}
+.goalLine > span {
+  font-size: 14px;
+  color: var(--secondary);
+}
+.goalTrack,
+.goalTrack > span {
+  display: block;
+  border-radius: 4px;
+  height: 6px;
+}
+.goalTrack {
+  background: var(--line);
+  margin: 7px 0 4px;
+}
+.goalStatus[data-over="true"] small {
+  color: var(--error);
+  font-weight: 550;
+}
+@media (max-width: 440px) {
+  .catalog .manageRow {
+    gap: 5px;
+  }
+  .catalog .goalButton svg {
+    display: none;
+  }
+}
+
+.catalog .goalSuggestions {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.goalReview {
+  width: min(94%, 640px);
+}
+.goalReview .suggestions {
+  max-height: min(54dvh, max(35dvh, 92dvh - 320px));
+}
+.goalReview .goalSelect {
+  margin: 14px 0 6px;
+}
+.goalReview summary {
+  cursor: pointer;
+  padding: 14px 0;
+  color: var(--accent);
+}
+.goalReview details > small,
+.goalFallback {
+  margin: 8px 0;
+}
+.goalChoice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(34%, 142px);
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 10px 6px;
+}
+.goalChoice .check {
+  cursor: pointer;
+  margin: 0;
+}
+.goalChoice .check > span {
+  min-width: 0;
+}
+.goalChoice small {
+  margin-top: 2px;
+}
+.goalChoice[data-selected="true"] {
+  background: var(--selection);
+}
+.goalChoice > input {
+  text-align: right;
+  font-size: 16px;
+  padding: 0 8px;
+}
+.goalChoice input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+.goalReview .manageButtons {
+  flex-wrap: wrap;
+}

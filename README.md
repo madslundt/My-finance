@@ -49,6 +49,14 @@ Under **Investeringer → Rediger depotnavne** kan I ændre eller fjerne et alia
 
 Nordnet-poster påvirker ikke udgifterne. Tjek under **Posteringer → Udeladt**, at jeres overførsler fra banken til Nordnet er udeladt. Under **Filer** kan I gennemgå eller fjerne en hel import, også når den indeholder flere depoter.
 
+## Månedlige mål
+
+Vælg **Kategorier → Foreslå mål for alle kategorier** for at få forslag fra den tilsluttede sprogmodel på én gang. Sammenlign med jeres eksisterende mål, ret beløbene og markér dem, I vil bruge. Vælg **Gem valgte mål**. Ingen mål er valgt på forhånd. Under **Uden forslag** kan I selv angive beløb. Uden en model hedder knappen **Gennemgå månedlige mål**.
+
+Vælg **Kategorier → Sæt mål** ud for en kategori. Skriv et beløb i kroner eller brug medianen, hvis der er historik nok. Med en tilsluttet sprogmodel kan I vælge **Få forslag fra Fjord**. Ret eventuelt beløbet, vælg **Se ændringer** og bekræft. Alle mål er valgfrie.
+
+Vælg en måned i **Overblik** for at se, hvor meget der er tilbage, eller hvor meget I er gået over målet. Tryk på målet for at rette eller fjerne det. [Læs om beregningen og forslagene](docs/how-it-works.md#månedlige-mål).
+
 ## Kategorier og regler
 
 Vælg **Kategorier → Se kategoriforslag** for at gennemgå medregnede posteringer, der mangler en kategori. Åbn en kategori for at se de enkelte køb. Markér hele kategorier eller enkelte posteringer, og vælg **Bekræft valg**. Forslagene dækker alle datoer og konti. Fjord genkender også butikker ved nye importer uden brug af en sprogmodel.
@@ -63,7 +71,7 @@ I **Spørg Fjord** kan I spørge om udgifter, oprette og redigere kategorier og 
 
 Under **Indstillinger** kan I angive API-adresse, modelnavn og eventuel nøgle til en server, der understøtter OpenAI Chat Completions. Vælg **Test forbindelse** og derefter **Gem indstillinger**. I kan nu bruge **Spørg Fjord** om udgifterne i den valgte periode. Import, grafer, sammenligninger og det første spareforslag virker uden en model.
 
-Chatten sender samtalen, kategorier, egne regler og udvalgte forbrugsdata til den valgte modelserver. Vælg en lokal server, hvis oplysningerne skal blive på hjemmenetværket. Under **Indstillinger → Brug jeres egen chatbot med MCP** kan I kopiere adressen og et [eksempel på MCP-konfigurationen](mcp.example.json) til en betroet chatbot.
+Chatten sender samtalen, kategorier, månedlige mål, egne regler og udvalgte forbrugsdata til den valgte modelserver. Vælg en lokal server, hvis oplysningerne skal blive på hjemmenetværket. Under **Indstillinger → Brug jeres egen chatbot med MCP** kan I kopiere adressen og et [eksempel på MCP-konfigurationen](mcp.example.json) til en betroet chatbot.
 
 MCP har som standard læseadgang. Med `MCP_ALLOW_IMPORTS=true` kan I også [importere via MCP](docs/how-it-works.md#valgfri-import) og [hente månedens faktura fra Outlook med OpenBot](automation/README.md).
 

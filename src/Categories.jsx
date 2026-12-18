@@ -4,11 +4,14 @@ import {
   Plus,
   Trash2,
   Sparkles,
+  Target,
   ListFilter,
   ArrowRight,
 } from "lucide-react";
 import { api, Dialog, shortDate, money } from "./shared";
 import { periodLabel } from "./periods";
+import { GoalFields, goalAmount, goalInput } from "./Goals";
+import { parseGoal } from "./goalData";
 import {
   CategoryBadge,
   CategoryIcon,
@@ -212,7 +215,19 @@ export function Categories({
             Vis alle udeladte ({excludedCount}) <ArrowRight size={16} />
           </button>
         </div>
-        <p>Antal posteringer for alle datoer, også udeladte.</p>
+        <p>
+          Sæt et valgfrit mål pr. måned, og følg forbruget i Overblik. Antal
+          posteringer omfatter alle datoer, også udeladte.
+        </p>
+        <button
+          className="goalSuggestions"
+          onClick={() => open({ action: "goals" })}
+        >
+          <Sparkles size={16} />
+          {book.llm.configured
+            ? "Foreslå mål for alle kategorier"
+            : "Gennemgå månedlige mål"}
+        </button>
         <input
           type="search"
           aria-label="Søg i kategorier"
@@ -241,8 +256,27 @@ export function Categories({
                     {counts.get(key) || 0}{" "}
                     {counts.get(key) === 1 ? "postering" : "posteringer"}
                   </small>
+                  {Object.hasOwn(book.goals, key) && (
+                    <small className="savedGoal">
+                      Mål · {goalAmount(book.goals[key])} pr. måned
+                    </small>
+                  )}
                 </span>
               </button>
+              {key !== "Uncategorised" && (
+                <button
+                  className="plain goalButton"
+                  aria-label={
+                    (Object.hasOwn(book.goals, key)
+                      ? "Redigér mål for "
+                      : "Sæt mål for ") + labels[key]
+                  }
+                  onClick={() => open({ action: "goal", category: key })}
+                >
+                  <Target size={17} />
+                  {Object.hasOwn(book.goals, key) ? "Ret mål" : "Sæt mål"}
+                </button>
+              )}
               {key !== "Uncategorised" && (
                 <RuleActions
                   item={labels[key]}
@@ -277,6 +311,8 @@ export function Categories({
 
 function title(plan) {
   switch (plan.action) {
+    case "goal":
+      return "Månedligt mål";
     case "category":
       return plan.category ? "Redigér kategori" : "Ny kategori";
     case "delete_category":
@@ -295,6 +331,12 @@ export function describePlan(p, book) {
   const label = book.labels[p.category] || p.category;
   const old = book.rules.find((r) => r.id === p.rule_id);
   switch (p.action) {
+    case "goals":
+      return "Månedlige mål for " + p.items.length + " kategorier";
+    case "goal":
+      return p.goal_cents == null
+        ? `Fjern det månedlige mål for “${label}”`
+        : `Sæt målet for “${label}” til ${goalAmount(p.goal_cents)} pr. måned`;
     case "suggest":
       return "Kategorisér valgte posteringer";
     case "category":
@@ -358,6 +400,15 @@ function Impact({ summary, plan, book }) {
         {appearance && <CategoryIcon appearance={appearance} />}
         {describePlan(plan, book)}
       </p>
+      {summary.previous_goal != null && plan.action === "goal" && (
+        <p>Nuværende mål · {goalAmount(summary.previous_goal)} pr. måned</p>
+      )}
+      {summary.previous_goal != null && plan.action === "delete_category" && (
+        <p>
+          Kategoriens månedlige mål på {goalAmount(summary.previous_goal)}{" "}
+          slettes også.
+        </p>
+      )}
       {(plan.exclude || rows.some((r) => r.exclude)) && (
         <p>
           Udeladte posteringer beholder deres kategori og tæller ikke med i
@@ -373,11 +424,13 @@ function Impact({ summary, plan, book }) {
           {matches === 1 ? "postering" : "posteringer"}.
         </small>
       )}
-      <h3>
-        {rows.length === 1
-          ? "1 postering ændres"
-          : rows.length + " posteringer ændres"}
-      </h3>
+      {plan.action !== "goal" && (
+        <h3>
+          {rows.length === 1
+            ? "1 postering ændres"
+            : rows.length + " posteringer ændres"}
+        </h3>
+      )}
       {affected_rules > 0 && <p>Berørte regler · {affected_rules}</p>}
       {rows.length > 0 && (
         <>
@@ -428,7 +481,14 @@ function Impact({ summary, plan, book }) {
   );
 }
 
-export function ManageDialog({ initial, book, close, complete }) {
+export function ManageDialog({ initial, book, close, complete, ask }) {
+  const goal = initial.action === "goal";
+  const savedGoal = Object.hasOwn(book.goals, initial.category)
+    ? book.goals[initial.category]
+    : null;
+  const [goalText, setGoalText] = useState(() =>
+    goalInput(initial.goal_cents ?? savedGoal),
+  );
   const [plan, setPlan] = useState({
     category: "",
     pattern: "",
@@ -458,9 +518,17 @@ export function ManageDialog({ initial, book, close, complete }) {
         ? categoryStyle(book, plan.category)
         : suggestStyle(book, plan.name)))
     : null;
-  const change = { ...plan, style };
+  const change = goal
+    ? {
+        action: "goal",
+        category: plan.category,
+        goal_cents: parseGoal(goalText),
+      }
+    : { ...plan, style };
   const applyAll = plan.action === "apply_all";
   const invalid =
+    (goal &&
+      (Number.isNaN(change.goal_cents) || change.goal_cents === savedGoal)) ||
     (rule && !plan.pattern.trim()) ||
     (assign &&
       (!plan.start ||
@@ -510,6 +578,16 @@ export function ManageDialog({ initial, book, close, complete }) {
         <Impact summary={preview} plan={change} book={book} />
       ) : (
         <>
+          {goal && (
+            <GoalFields
+              book={book}
+              category={plan.category}
+              value={goalText}
+              onChange={setGoalText}
+              invalid={Number.isNaN(change.goal_cents)}
+              ask={ask}
+            />
+          )}
           {assign && (
             <>
               <p>

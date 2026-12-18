@@ -132,3 +132,36 @@ def test_one_recent_month_cannot_outweigh_all_older_history_after_a_gap():
     result = estimate(rows, imports)
     assert result["total"] == 11000
     assert result["segments"][0]["samples"][0]["weight"] == 0.5
+
+
+def test_goal_medians_count_quiet_months_refunds_and_only_full_coverage():
+    from baseline import goal_history
+
+    book = {
+        "imports": [statement(), statement("2025-08-02", "2026-04-04", account="B")],
+        "categories": ["Food", "Rare", "Uncategorised"],
+        "rows": [
+            purchase("2025-08-12", 99999),  # partial
+            purchase("2025-09-01", 99999),  # older than six covered months
+            purchase("2025-10-12", 20000),
+            purchase("2025-10-13", -5000),
+            purchase("2025-11-02", 30000),
+            purchase("2025-12-12", 50000),
+            purchase("2026-01-21", 100000, excluded="Manual"),
+            purchase("2026-02-12", 16000, "Rare"),
+            purchase("2026-04-01", 99999),  # still open
+        ]
+        + [purchase(f"2026-0{m}-01", 10000, "Uncategorised") for m in range(1, 4)],
+    }
+    history = goal_history(book, {}, date(2026, 4, 5))
+    assert history["months"] == [
+        "2025-10",
+        "2025-11",
+        "2025-12",
+        "2026-01",
+        "2026-02",
+        "2026-03",
+    ]
+    assert history["medians"] == {"Food": 7500}
+    book["imports"][1]["start"] = "2025-10-02"
+    assert not goal_history(book, {}, date(2026, 4, 5))["medians"]

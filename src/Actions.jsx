@@ -831,6 +831,7 @@ export function Chat({
                 ? "Hvordan afviger vores udgifter fra vores typiske forbrug?"
                 : "Hvad har ændret sig siden forrige periode?",
               "Hvilke posteringer mangler en kategori?",
+              "Foreslå månedlige mål for alle kategorier",
               "Opret en kategori til kæledyr",
             ].map((q) => (
               <button key={q} onClick={() => send(q)}>

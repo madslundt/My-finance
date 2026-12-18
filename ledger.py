@@ -20,6 +20,7 @@ import pdfplumber
 from baseline import historical_baseline
 from categories import (
     DEFAULTS,
+    category_goals,
     category_styles,
     get_rules,
     initialize,
@@ -564,6 +565,9 @@ def database():
         db.execute("""CREATE TABLE IF NOT EXISTS category_styles(
           category TEXT PRIMARY KEY REFERENCES categories(key) ON UPDATE CASCADE ON DELETE CASCADE,
           icon TEXT NOT NULL, color TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS category_goals(
+          category TEXT PRIMARY KEY REFERENCES categories(key) ON UPDATE CASCADE ON DELETE CASCADE,
+          cents INTEGER NOT NULL CHECK(cents >= 0))""")
         with db:
             yield db
     finally:
@@ -1115,6 +1119,7 @@ def ledger(*, include_savings=False):
         db.execute("BEGIN")
         catalog = labels(db)
         styles = category_styles(db)
+        goals = category_goals(db)
         rules = get_rules(db)
         imports = [
             dict(r)
@@ -1159,6 +1164,7 @@ def ledger(*, include_savings=False):
         "categories": list(catalog),
         "labels": catalog,
         "styles": styles,
+        "goals": goals,
         "defaults": DEFAULTS,
         "rules": rules,
     }

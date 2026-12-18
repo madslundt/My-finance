@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test test_periods.mjs test_insights.mjs test_investments.mjs test_savings.mjs test_transactions.mjs && python -m pytest -q",
+    "test": "node --test test_periods.mjs test_goals.mjs test_insights.mjs test_investments.mjs test_savings.mjs test_transactions.mjs && python -m pytest -q",
     "build": "vite build",
     "dev": "vite"
   },

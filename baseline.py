@@ -42,6 +42,32 @@ def _month_end(first):
     return first.replace(day=monthrange(first.year, first.month)[1])
 
 
+def goal_history(book, file_sources, today):
+    """Use up to six covered, finished months from the past year."""
+    covered = _coverage(book["imports"], file_sources)
+    months = {}
+    for age in range(1, 13):
+        first = _month(today, -age)
+        if covered(first, _month_end(first)):
+            months[first.isoformat()[:7]] = Counter()
+            if len(months) == 6:
+                break
+    for row in book["rows"]:
+        month = row["day"][:7]
+        if month in months and not row["excluded"]:
+            months[month][row["category"]] += row["cents"]
+
+    medians = {}
+    for category in book["categories"]:
+        # Count quiet months as zero, but don't project one-off purchases.
+        values = [totals[category] for totals in months.values()]
+        if category != "Uncategorised" and sum(v > 0 for v in values) >= MIN_SAMPLES:
+            typical = round(median(values))
+            if typical > 0:
+                medians[category] = typical
+    return {"months": sorted(months), "medians": medians}
+
+
 def _windows(start, end, mode):
     if mode == "months":
         if (

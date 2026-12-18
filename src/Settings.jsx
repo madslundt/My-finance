@@ -224,8 +224,8 @@ export function Settings({ llm, saved, banks, imports, refresh, bankResult }) {
         </p>
         <p>
           Chatten sender samtalen, forretningsnavne, opsummerede udgifter,
-          kategorier og egne regler til den valgte server. Vælg en lokal server,
-          hvis oplysningerne skal blive på hjemmenetværket.
+          kategorier, månedlige mål og egne regler til den valgte server. Vælg
+          en lokal server, hvis oplysningerne skal blive på hjemmenetværket.
         </p>
         <small>
           Alle med adgang til Fjord kan ændre disse indstillinger. En nøgle gemt

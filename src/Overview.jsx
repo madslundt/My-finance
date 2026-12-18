@@ -4,7 +4,6 @@ import {
   comparisons,
   comparisonLabel,
   calendarPeriod,
-  lastMonths,
 } from "./periods";
 import { useState, useMemo } from "react";
 import { Info, ChevronRight } from "lucide-react";
@@ -21,7 +20,9 @@ import {
 } from "./SpendingInsights";
 import {
   spendingSeries,
-  monthlySeries,
+  groupedSeries,
+  chartGrouping,
+  spendingScale,
   areaPath,
   columnPath,
 } from "./spendingChart";
@@ -78,69 +79,66 @@ function labelsFor(period, days) {
   }
   return ticks;
 }
-function monthTicks(points) {
+function groupTicks(points, weekly) {
   const count = points.length;
   const stride = Math.ceil(count / (count > 12 ? 7 : 12));
   return points
     .filter((p) => p.day % stride === 0)
     .map(({ day, start }) => ({
       day,
-      label: new Date(start).toLocaleDateString("da-DK", {
-        timeZone: "UTC",
-        month: "short",
-        year: count > 12 ? "2-digit" : undefined,
-      }),
+      label: weekly
+        ? Number(start.slice(-2)) + "/" + Number(start.slice(5, 7))
+        : new Date(start).toLocaleDateString("da-DK", {
+            timeZone: "UTC",
+            month: "short",
+            year: count > 12 ? "2-digit" : undefined,
+          }),
     }));
 }
 
-function monthLabel(point) {
-  return point.partial
+function groupLabel(point, weekly) {
+  return weekly || point.partial
     ? dateRange(point.start, point.end)
     : monthName(point.start.slice(0, 7));
 }
 
-function chartLayout(book, report, monthly) {
+function chartLayout(book, report, grouping) {
   const {
     points: current,
     bands,
     min: lower,
     max: upper,
-    last: monthlyLast,
-  } = monthly
-    ? monthlySeries(book, report)
+    last: groupedLast,
+  } = grouping
+    ? groupedSeries(book, report, grouping)
     : spendingSeries(report.start, report.end, book, true);
-  const last = monthly
-    ? monthlyLast
+  const grouped = !!grouping;
+  const last = grouped
+    ? groupedLast
     : report.baseline
       ? (report.baseline.series ?? []).map((value, day) => ({ day, value }))
       : report.last === null
         ? []
         : spendingSeries(report.previous_start, report.previous_end, book)
             .points;
-  const days = monthly
+  const days = grouped
     ? current.length
     : daysBetween(report.start, report.end) + 1;
   const width = Math.max(days - 1, last.at(-1)?.day ?? 0);
-  const min = last.reduce((n, p) => Math.min(n, p.value), lower);
   const max = last.reduce((n, p) => Math.max(n, p.value), upper);
-  const extent = Math.max(100, max - min);
-  const step = 10 ** Math.floor(Math.log10(extent / 5));
-  const unit = [1, 2, 2.5, 5, 10].find((n) => n * step >= extent / 8) * step;
-  const top = Math.ceil((max || (!min ? 100 : 0)) / unit),
-    bottom = Math.floor(min / unit);
-  const x = monthly
-      ? (d) => ((d + 0.5) * 100) / days
-      : (d) => (width ? (d * 100) / width : 50),
-    y = (v) => (100 * (top - v / unit)) / (top - bottom);
+  const { top, unit, y } = spendingScale(max);
+  const x = grouped
+    ? (d) => ((d + 0.5) * 100) / days
+    : (d) => (width ? (d * 100) / width : 50);
   // A single date occupies one column. Keep the date and marker centered.
   const span = (points) =>
-    !monthly && !width && points.length
+    !grouped && !width && points.length
       ? [
           { ...points[0], day: 0 },
           { ...points[0], day: 1 },
         ]
       : points;
-  const pathX = monthly || width ? x : (day) => day * 100;
+  const pathX = grouped || width ? x : (day) => day * 100;
   const line = (a) =>
     span(a)
       .map((v, i, points) =>
@@ -152,12 +150,13 @@ function chartLayout(book, report, monthly) {
             y(v.value),
       )
       .join(" ");
-  const layers = bands.map(({ category, values }) => ({
+  const layers = bands.map(({ category, values, median }) => ({
+    median,
     category,
     values,
     label: book.labels[category],
     color: categoryStyle(book, category).color,
-    path: monthly
+    path: grouped
       ? columnPath(values, x, y, days)
       : areaPath(span(values), pathX, y),
   }));
@@ -167,42 +166,25 @@ function chartLayout(book, report, monthly) {
     days,
     width,
     top,
-    bottom,
     unit,
     x,
     y,
     layers,
     currentLine: line(current),
     comparisonLine: line(last),
-    refunds: lower < 0,
+    refunds: lower < 0 || last.some((p) => p.value < 0),
   };
 }
 
-function SpendingChart({ period, book, report, dates, changePeriod }) {
-  const [monthly, setMonthly] = useState(false);
-  const [automatic, setAutomatic] = useState(null);
-  const tooLong = monthly && daysBetween(report.start, report.end) > 36525;
+function SpendingChart({ period, book, report, dates }) {
+  const [grouped, setGrouped] = useState(false);
+  const kind = chartGrouping(period);
+  const grouping = grouped ? kind : null;
+  const tooLong = grouped && daysBetween(report.start, report.end) > 36525;
   const layout = useMemo(
-    () => (tooLong ? null : chartLayout(book, report, monthly)),
-    [book, report, monthly, tooLong],
+    () => (tooLong ? null : chartLayout(book, report, grouping)),
+    [book, report, grouping, tooLong],
   );
-  function switchView(next) {
-    if (next === monthly) return;
-    if (
-      next &&
-      period.kind === "month" &&
-      period.start === calendarPeriod("month").start
-    ) {
-      const rolling = lastMonths(12);
-      setAutomatic({ rolling, original: period });
-      changePeriod(rolling);
-    } else {
-      if (!next && period === automatic?.rolling)
-        changePeriod(automatic.original);
-      setAutomatic(null);
-    }
-    setMonthly(next);
-  }
   return (
     <div className="chart">
       <div className="chartHeader">
@@ -213,17 +195,17 @@ function SpendingChart({ period, book, report, dates, changePeriod }) {
         <div className="chartMode" role="group" aria-label="Vis forbrug">
           <button
             type="button"
-            aria-pressed={!monthly}
-            onClick={() => switchView(false)}
+            aria-pressed={!grouped}
+            onClick={() => setGrouped(false)}
           >
             Akkumuleret
           </button>
           <button
             type="button"
-            aria-pressed={monthly}
-            onClick={() => switchView(true)}
+            aria-pressed={grouped}
+            onClick={() => setGrouped(true)}
           >
-            Pr. måned
+            {kind === "week" ? "Pr. uge" : "Pr. måned"}
           </button>
         </div>
       </div>
@@ -236,16 +218,19 @@ function SpendingChart({ period, book, report, dates, changePeriod }) {
             report.end,
             book.comparison,
             report.category_filter,
-            monthly,
+            grouping,
           ])}
-          {...{ period, report, dates, layout, monthly }}
+          {...{ period, report, dates, layout, grouping }}
         />
       )}
     </div>
   );
 }
 
-function Chart({ period, report, dates, monthly, layout }) {
+function Chart({ period, report, dates, grouping, layout }) {
+  const grouped = !!grouping;
+  const weekly = grouping === "week";
+  const interval = weekly ? "uge" : "måned";
   const [hover, setHover] = useState(null);
   const [highlight, setHighlight] = useState(null);
   const [expanded, setExpanded] = useState(false);
@@ -255,7 +240,6 @@ function Chart({ period, report, dates, monthly, layout }) {
     days,
     width,
     top,
-    bottom,
     unit,
     x,
     y,
@@ -265,10 +249,11 @@ function Chart({ period, report, dates, monthly, layout }) {
     refunds,
   } = layout;
   const ticks = useMemo(
-    () => (monthly ? monthTicks(current) : labelsFor(period, days)),
-    [period, days, monthly, current],
+    () => (grouped ? groupTicks(current, weekly) : labelsFor(period, days)),
+    [period, days, grouped, weekly, current],
   );
   const day = hover?.day ?? current.at(-1)?.day ?? 0;
+  const showMedians = grouped && !hover;
   const active = highlight ?? hover?.category;
   const focused = layers.find((layer) => layer.category === active);
   const pointIndex =
@@ -281,23 +266,23 @@ function Chart({ period, report, dates, monthly, layout }) {
     total == null ? null : layer.values[pointIndex]?.amount;
   const comparison =
     day <= last.at(-1)?.day ? last.findLast((p) => p.day <= day)?.value : null;
-  const date = monthly
-    ? monthLabel(point)
+  const date = grouped
+    ? groupLabel(point, weekly)
     : shortDate(addDays(period.start, day));
-  const value = monthly && total == null ? "Ingen data" : money(total);
+  const value = grouped && total == null ? "Ingen data" : money(total);
   const priorLabel =
     comparison == null
       ? ""
       : report.baseline
         ? "Typisk"
-        : monthly
-          ? monthLabel(last[day])
+        : grouped
+          ? groupLabel(last[day], weekly)
           : shortDate(addDays(report.previous_start, day));
-  const partial = monthly && current.some((p) => p.partial || p.incomplete);
+  const partial = grouped && current.some((p) => p.partial || p.incomplete);
   function inspect(e) {
     const box = e.currentTarget.getBoundingClientRect();
     const fraction = (e.clientX - box.left) / box.width;
-    const index = monthly
+    const index = grouped
       ? Math.floor(fraction * days)
       : Math.round(fraction * width);
     const day = Math.max(0, Math.min(width, index));
@@ -330,7 +315,7 @@ function Chart({ period, report, dates, monthly, layout }) {
         className="plot"
         tabIndex={0}
         role="slider"
-        aria-label={monthly ? "Udgifter pr. måned" : "Udgifter pr. dato"}
+        aria-label={grouped ? "Udgifter pr. " + interval : "Udgifter pr. dato"}
         aria-valuemin={0}
         aria-valuemax={width}
         aria-valuenow={day}
@@ -340,7 +325,7 @@ function Chart({ period, report, dates, monthly, layout }) {
           point?.incomplete && total != null && "Ufuldstændige data",
           focused && focused.label + " " + money(amountAt(focused)),
           comparison != null &&
-            (monthly ? priorLabel : dates[1]) + " " + money(comparison),
+            (grouped ? priorLabel : dates[1]) + " " + money(comparison),
         ]
           .filter(Boolean)
           .join(", ")}
@@ -352,13 +337,13 @@ function Chart({ period, report, dates, monthly, layout }) {
         onPointerDown={inspect}
         onPointerMove={inspect}
       >
-        {Array.from({ length: top - bottom + 1 }, (_, i) => (
+        {Array.from({ length: top + 1 }, (_, i) => (
           <div
             className={refunds && top === i ? "gridline zero" : "gridline"}
             key={i}
             style={{ top: y((top - i) * unit) + "%" }}
           >
-            <span>{money((top - i) * unit)}</span>
+            <span>{money((top - i) * unit, unit % 100 !== 0)}</span>
           </div>
         ))}
         {ticks.map(({ day, label }, i) => (
@@ -366,7 +351,7 @@ function Chart({ period, report, dates, monthly, layout }) {
             className={
               "xlabel " +
               (i % 2 && days > 5 ? "minor " : "") +
-              (monthly
+              (grouped
                 ? "monthTick"
                 : day === 0
                   ? "first"
@@ -385,8 +370,8 @@ function Chart({ period, report, dates, monthly, layout }) {
           preserveAspectRatio="none"
           role="img"
           aria-label={
-            monthly
-              ? "Nettoudgifter pr. måned i kroner"
+            grouped
+              ? "Nettoudgifter pr. " + interval + " i kroner"
               : "Samlede udgifter dag for dag i kroner"
           }
         >
@@ -424,7 +409,7 @@ function Chart({ period, report, dates, monthly, layout }) {
             strokeLinecap="round"
           />
         </svg>
-        {monthly &&
+        {grouped &&
           [last, current].map((points, i) =>
             points.map((p) =>
               p.value == null ? null : (
@@ -440,7 +425,7 @@ function Chart({ period, report, dates, monthly, layout }) {
               ),
             ),
           )}
-        {!monthly && current.length > 0 && (
+        {!grouped && current.length > 0 && (
           <i
             className="end"
             style={{
@@ -481,6 +466,15 @@ function Chart({ period, report, dates, monthly, layout }) {
       </div>
       {layers.length > 0 && (
         <div className="bandKey" aria-label="Farver for kategorier">
+          {(grouped || highlight || expanded) && (
+            <small className="legendDate">
+              {showMedians
+                ? "Median pr. " + interval
+                : grouped
+                  ? date
+                  : "Til og med " + date}
+            </small>
+          )}
           {(expanded ? layers : layers.slice(0, 5)).map((layer) => (
             <button
               key={layer.category}
@@ -496,8 +490,15 @@ function Chart({ period, report, dates, monthly, layout }) {
             >
               <i style={{ background: layer.color }} />
               <span>{layer.label}</span>
-              {(highlight === layer.category || expanded) && (
-                <b>{money(amountAt(layer))}</b>
+              {(grouped || highlight === layer.category || expanded) && (
+                <b
+                  title={money(
+                    showMedians ? layer.median : amountAt(layer),
+                    true,
+                  )}
+                >
+                  {money(showMedians ? layer.median : amountAt(layer))}
+                </b>
               )}
             </button>
           ))}
@@ -517,14 +518,14 @@ function Chart({ period, report, dates, monthly, layout }) {
       )}
       {partial && (
         <small className="refundNote">
-          Åbne punkter viser delvise måneder. Huller i den blå linje betyder, at
-          der mangler data.
+          Åbne punkter viser delvise {weekly ? "uger" : "måneder"}. Huller i den
+          blå linje betyder, at der mangler data.
         </small>
       )}
       {refunds && (
         <small className="refundNote">
-          Beløb under nul er nettotilbagebetalinger. Den blå linje viser
-          nettoudgiften.
+          Grafen stopper ved nul. Tilbagebetalinger indgår i nettobeløbene. Tryk
+          på grafen for at se beløbene med fortegn.
         </small>
       )}
     </>
@@ -546,7 +547,6 @@ export function Overview({
   period,
   report,
   changeComparison,
-  changePeriod,
   openCategory,
   ask,
   children,
@@ -685,7 +685,7 @@ export function Overview({
             {!baseline && reference === null && <small>{previousDates}</small>}
           </div>
         </div>
-        <SpendingChart {...{ period, book, report, dates, changePeriod }} />
+        <SpendingChart {...{ period, book, report, dates }} />
       </div>
       <div className="pair">
         <section className="panel bycat">

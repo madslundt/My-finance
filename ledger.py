@@ -501,6 +501,16 @@ def database():
           fingerprint TEXT UNIQUE, day TEXT, merchant TEXT, cents INTEGER, category TEXT, excluded TEXT);
         CREATE TABLE IF NOT EXISTS investment_aliases(
           depot TEXT PRIMARY KEY, alias TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS savings_sources(
+          key TEXT PRIMARY KEY, kind TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS savings_entries(
+          expense INTEGER PRIMARY KEY REFERENCES expenses(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS savings_rules(
+          pattern TEXT PRIMARY KEY, merchant TEXT NOT NULL, kind TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS clear_savings_on_inclusion
+          AFTER UPDATE OF excluded ON expenses WHEN NEW.excluded='' AND OLD.excluded!=''
+          BEGIN DELETE FROM savings_entries WHERE expense=NEW.id; END;
         CREATE TABLE IF NOT EXISTS investments(
           id INTEGER PRIMARY KEY AUTOINCREMENT, batch INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
           fingerprint TEXT UNIQUE NOT NULL, depot TEXT NOT NULL, account TEXT NOT NULL,
@@ -630,8 +640,10 @@ def ingest_statements(statements, save=False, *, investment_aliases=None):
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         rules = get_rules(db)
+        savings_rules = dict(db.execute("SELECT pattern,kind FROM savings_rules"))
         results = [
-            _apply_statement(db, statement, save, rules) for statement in statements
+            _apply_statement(db, statement, save, rules, savings_rules)
+            for statement in statements
         ]
         hidden = {
             r[0] for r in db.execute("SELECT fingerprint FROM internal_transfers")
@@ -783,7 +795,7 @@ def counterpart(db, source, account, row, used):
     return next(iter(matches.values())) if len(matches) == 1 else None
 
 
-def _apply_statement(db, statement, save, rules):
+def _apply_statement(db, statement, save, rules, savings_rules):
     source, account, file_hash, rows, skipped, start, end = statement
     if source == "Nordnet":
         return _apply_nordnet(db, statement, save)
@@ -793,6 +805,7 @@ def _apply_statement(db, statement, save, rules):
     conflicts = set()
     receipts = list(new_receipts(db, account, credits, conflicts))
     payments = {}
+    savings = []
     seen = Counter()
     new = []
     links = {}
@@ -857,6 +870,9 @@ def _apply_statement(db, statement, save, rules):
                     r["excluded"] = r["excluded"] or "Rule"
                 else:
                     r["category"] = rule["category"]
+            if merchant in savings_rules and savings_eligible(r, source):
+                r["excluded"] = r["excluded"] or "Rule"
+                savings.append((savings_rules[merchant], fp))
             new.append(dict(r, fp=fp))
     dup = len(rows) - len(new)
     if new or receipts or conflicts:
@@ -871,6 +887,11 @@ def _apply_statement(db, statement, save, rules):
         db.executemany(
             "INSERT INTO expenses(batch,fingerprint,day,merchant,cents,category,excluded) VALUES(:batch,:fp,:day,:merchant,:cents,:category,:excluded)",
             [dict(r, batch=batch) for r in new],
+        )
+        db.executemany(
+            """INSERT INTO savings_entries(expense,kind)
+               SELECT id,? FROM expenses WHERE fingerprint=?""",
+            savings,
         )
         db.executemany(
             "INSERT INTO transfer_conflicts(batch,match_key) VALUES(?,?)",
@@ -981,7 +1002,115 @@ def _apply_nordnet(db, statement, save):
     }
 
 
-def ledger():
+def savings_eligible(row, source=None):
+    return (
+        (source or row["source"]) in ("CSV", "Danske Bank")
+        and row["cents"] > 0
+        and row["excluded"] != "Card repayment"
+        and not REPAY.search(row["merchant"])
+    )
+
+
+def remember_savings(db, merchant, kind):
+    """Apply the choice now and on new imports, leaving later exceptions intact."""
+    pattern = merchant.casefold()
+    db.execute(
+        """INSERT INTO savings_rules VALUES(?,?,?)
+           ON CONFLICT(pattern) DO UPDATE SET kind=excluded.kind""",
+        (pattern, merchant, kind),
+    )
+    db.create_function("fold", 1, str.casefold)
+    ids = [
+        row["id"]
+        for row in db.execute(
+            """SELECT e.id,e.merchant,e.excluded,e.cents,i.source FROM visible_expenses e
+               JOIN imports i ON i.id=e.batch WHERE fold(e.merchant)=?""",
+            (pattern,),
+        )
+        if savings_eligible(row)
+    ]
+    db.executemany(
+        "UPDATE expenses SET excluded='Rule' WHERE id=? AND excluded=''",
+        [(i,) for i in ids],
+    )
+    db.executemany(
+        """INSERT INTO savings_entries VALUES(?,?)
+           ON CONFLICT(expense) DO UPDATE SET kind=excluded.kind""",
+        [(i, kind) for i in ids],
+    )
+
+
+def savings_sources(db, rows=None):
+    """Offer only confirmed account pairs and otherwise excluded bank debits."""
+    saved = dict(db.execute("SELECT key,kind FROM savings_sources"))
+    overrides = dict(db.execute("SELECT expense,kind FROM savings_entries"))
+    rules = {
+        r["pattern"]: {"merchant": r["merchant"], "kind": r["kind"]}
+        for r in db.execute("SELECT * FROM savings_rules ORDER BY pattern")
+    }
+    accounts, groups, transfers = {}, {}, []
+
+    def account_key(name):
+        key = digest("account:" + name.casefold())
+        accounts.setdefault(key, {"name": name, "selected": key in saved})
+        return key
+
+    # Derive the recipient from the matching statement, never the incoming text.
+    for row in db.execute("""
+        SELECT e.day,e.cents,i.account AS sender,j.account AS recipient
+        FROM internal_transfers t JOIN expenses e USING(fingerprint)
+        JOIN imports i ON i.id=e.batch
+        JOIN transfer_payments p ON p.fingerprint=t.fingerprint
+        JOIN transfer_receipts r ON r.match_key=p.match_key
+        JOIN imports j ON j.id=r.batch
+        """):
+        transfers.append(
+            {
+                "day": row["day"],
+                "cents": row["cents"],
+                "sender": account_key(row["sender"]),
+                "recipient": account_key(row["recipient"]),
+            }
+        )
+    if rows is None:
+        rows = db.execute("""
+            SELECT e.*,i.account,i.source FROM visible_expenses e
+            JOIN imports i ON i.id=e.batch WHERE e.excluded!=''
+            """)
+    for row in rows:
+        if not savings_eligible(row):
+            continue
+        account, merchant = row["account"], row["merchant"]
+        key = digest("transfer:" + str((account.casefold(), merchant.casefold())))
+        default = saved.get(key, "")
+        override = overrides.get(row["id"])
+        if isinstance(row, dict):
+            row["savings"] = {"default": default, "override": override}
+            if rule := rules.get(merchant.casefold()):
+                row["savings"]["rule"] = rule["kind"]
+        if not row["excluded"]:
+            continue
+        if key not in groups:
+            groups[key] = {
+                "account": account,
+                "sender": digest("account:" + account.casefold()),
+                "merchant": merchant,
+                "kind": default,
+                "rows": [],
+            }
+        item = {"day": row["day"], "cents": row["cents"]}
+        if override is not None:
+            item["kind"] = override
+        groups[key]["rows"].append(item)
+    return {
+        "accounts": accounts,
+        "transfers": transfers,
+        "groups": groups,
+        "rules": list(rules.values()),
+    }
+
+
+def ledger(*, include_savings=False):
     with database() as db:
         db.execute("BEGIN")
         catalog = labels(db)
@@ -1017,9 +1146,11 @@ def ledger():
                 """SELECT e.*,account,source FROM visible_expenses e JOIN imports i ON i.id=e.batch ORDER BY day DESC,e.id DESC"""
             )
         ]
+        savings = savings_sources(db, rows) if include_savings else None
     for r in rows:
         del r["fingerprint"]
     return {
+        **({"savings": savings} if include_savings else {}),
         "imports": imports,
         "investment_imports": investment_imports,
         "investment_aliases": investment_aliases,

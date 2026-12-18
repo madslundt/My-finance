@@ -493,6 +493,44 @@ def test_restyling_does_not_move_expenses_and_invalidates_previews(client):
         assert response.status_code == 422
 
 
+def test_remember_exclusion_from_already_excluded_expense(client):
+    ledger.ingest(record("Opsparing", "01.01.2025"), account="Løn", save=True)
+    ledger.ingest(record("OPSparing"), account="Fælles", save=True)
+    ledger.ingest(record("Opsparing ferie"), account="Fælles", save=True)
+    commit(client, action="rule", kind="exact", pattern="opsparing", category="Other")
+    edit = {"category": "Travel", "exclude": True}
+    assert client.patch("/api/expense/2", json=edit).is_success
+    assert ledger.report("2025-01")["total"] == 2750
+
+    edit["remember_exclusion"] = True
+    assert client.patch("/api/expense/2", json=edit).is_success
+    data = ledger.ledger()
+    assert len(data["rules"]) == 1 and data["rules"][0]["exclude"]
+    assert {r["id"]: (r["category"], r["excluded"]) for r in data["rows"]} == {
+        1: ("Uncategorised", "Rule"),
+        2: ("Travel", "Manual"),
+        3: ("Uncategorised", ""),
+    }
+    assert ledger.report("2025-01")["total"] == 0
+    future = record("OPSPARING", "04.04.2026")
+    assert ledger.ingest(future)["rows"][0]["excluded"] == "Rule"
+    assert ledger.ingest(future, save=True)["total"] == 0
+
+
+def test_remember_exclusion_requires_one_unambiguous_rule(client):
+    ledger.ingest(record("Netto"), save=True)
+    before = ledger.ledger()
+    edit = {"category": "Other", "remember_exclusion": True}
+    for exclude in (True, False):
+        response = client.patch(
+            "/api/expense/1", json=dict(edit, exclude=exclude, remember=exclude)
+        )
+        assert response.status_code == 422
+        assert ledger.ledger() == before
+    assert client.patch("/api/expense/1", json=dict(edit, exclude=True)).is_success
+    assert ledger.ledger()["rows"][0]["excluded"] == "Rule"
+
+
 def test_create_category_during_expense_edit(client):
     for day in ("01.03.2026", "02.03.2026"):
         ledger.ingest(record("Cykelsmed", day), save=True)

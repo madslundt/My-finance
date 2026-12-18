@@ -3,8 +3,10 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { CategoryBadge } from "./Category";
 import { More, money, shortDate, da, sum } from "./shared";
 import { columns, sortTransactions } from "./transactionSort";
+import { savingsKinds } from "./savingsData";
 
 function Transaction({ row: r, book, recent, edit }) {
+  const savings = r.savings?.override ?? r.savings?.default;
   return (
     <button
       className={"plain tr " + (r.excluded ? "excluded" : "")}
@@ -16,7 +18,10 @@ function Transaction({ row: r, book, recent, edit }) {
           {!recent && (
             <small>
               {r.account}
-              {r.excluded ? " · Udeladt · " + da(r.excluded) : ""}
+              {r.excluded
+                ? " · Udeladt · " +
+                  (savings ? savingsKinds[savings] : da(r.excluded))
+                : ""}
             </small>
           )}
         </span>

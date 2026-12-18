@@ -112,6 +112,7 @@ def matching_rule(merchant, rules):
 
 
 def remember_exact(db, merchant, category):
+    """Save and apply an exact rule. A null category excludes matching expenses."""
     prior = matching_rule(merchant, get_rules(db))
     if prior and prior["kind"] == "exact":
         db.execute(
@@ -123,6 +124,13 @@ def remember_exact(db, merchant, category):
             (merchant, category),
         )
     db.create_function("fold", 1, str.casefold)
+    if category is None:
+        db.execute(
+            """UPDATE expenses SET excluded='Rule' WHERE id IN
+               (SELECT id FROM visible_expenses WHERE excluded='' AND fold(merchant)=?)""",
+            (merchant.casefold(),),
+        )
+        return
     db.execute(
         "UPDATE expenses SET category=? WHERE id IN (SELECT id FROM visible_expenses WHERE fold(merchant)=?)",
         (category, merchant.casefold()),

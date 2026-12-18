@@ -16,6 +16,22 @@ I kan importere kontiene i vilkårlig rækkefølge. Bekræft også kontoudtog ud
 
 Ældre versioner sprang indbetalinger over. For at matche dem skal I importere modtagerkontoens kontoudtog igen eller hente historikken fra banken. Brug samme kontonavne som før. Kortrefusioner og Nordnet-poster behandles særskilt.
 
+## Opsparing
+
+**Opsparing** viser indbetalinger minus hævninger efter bogføringsdato. Året med de seneste registrerede overførsler vises først. Vælg år og eventuelt valuta, og tryk på en søjle eller en måned for at se beløbene. En streg betyder, at der ikke er registreret overførsler i måneden. Beløbene afhænger af jeres importer og valg. De viser hverken kontosaldi, afkast eller en andel af indkomsten.
+
+For en enkelt bankpost kan I åbne den under **Posteringer**, vælge fx **Opsparing → Til opsparing** og gemme. Fjord markerer automatisk **Udelad fra udgifter**. Valget gælder kun den åbne postering, også når I bruger en regel til at udelade andre poster. Vælg **Ikke medregnet** for at holde den ude af opsparingen, eller **Følg fælles valg** for at bruge gruppens indstilling igen. Hvis I medregner posten i udgifterne igen, fjernes det individuelle valg.
+
+For at gentage valget skal I markere **Brug samme valg under Opsparing til alle tidligere og fremtidige posteringer med samme beskrivelse** og gemme. Fjord erstatter tidligere opsparingsvalg på matchende bankposter på tværs af konti og udelader dem fra udgifter. Hele beskrivelsen skal være ens bortset fra store og små bogstaver. Reglen gælder også nye importer. I kan stadig ændre en enkelt postering bagefter.
+
+Vælg **Opsparing → Vælg overførsler → Stop regel** og **Gem valg** for at stoppe en opsparingsregel. Tidligere valg bevares. Eventuelle separate regler for udeladelse gælder stadig.
+
+Under **Vælg overførsler** kan I ændre, hvilke overførsler der tæller med, uden at ændre udgifterne. Individuelle valg og automatiske opsparingsregler har forrang.
+
+- **Opsparingskonti** gælder entydigt matchede overførsler mellem egne konti. En overførsel til en valgt konto øger opsparingen, og en overførsel fra den mindsker den. Overførsler mellem to valgte konti tæller ikke. Hvis en senere import bekræfter en tidligere udeladt overførsel, er det nu kontovalget, der gælder.
+- **Udeladte bankposter** gælder øvrige udeladte træk fra banken med samme kontonavn og fulde beskrivelse uanset store og små bogstaver. Vælg fx **Til opsparing** på lønkontoen eller **Fra opsparing** på opsparingskontoen. Fjord gemmer valgene for tidligere og nye poster. Hvis nye overførsler ellers tæller som udgifter, opret også en regel om udeladelse under **Posteringer**. En indbetaling alene på lønkontoen er ikke nok til at registrere en hævning fra opsparingen.
+- **Til Nordnet** tæller som investering fra banken, indtil der er importeret mindst én indbetaling eller hævning i DKK fra Nordnet. Derefter kommer beløbene for hele historikken fra Nordnet. Importér derfor hele perioden. Brug **Til anden investering** til andre udbydere. Når I markerer en af disse to typer på en valgt opsparingskonto, trækker Fjord også beløbet fra opsparingen. På den måde øger flytning af eksisterende opsparing til et depot ikke det samlede netto.
+
 ## Investeringer
 
 Fjord genkender danske Nordnet-filer på kolonnerne i første række. Hver post bruger bogføringsdatoen og fortegnet fra `Beløb`. Når der er flere `Valuta`-kolonner, gælder den umiddelbart efter `Beløb`. Ingen valutaer omregnes eller lægges sammen. Køb, salg, indbetalinger, hævninger, udbytte, udbytteskat, særskilte gebyrer og renter vises pr. valuta. Ukendte typer med beløb kan findes under **Øvrige**. Handelsoplysninger som antal, kurtage og saldo vises på den enkelte post, når filen oplyser dem. En gentaget import kan supplere ældre poster uden detaljer. Beløbene tæller kun én gang.
@@ -58,7 +74,9 @@ I kan også oprette en kategori direkte fra en postering. Åbn posteringen, tryk
 
 **Udelad fra udgifter** er en status, som bruges til fx udlæg. Kategorien bevares. Udeladte poster indgår hverken i forbrug, gennemsnit, median, grafer, spareforslag, filsummer, chatberegninger eller MCP. Vælg **Vis alle udeladte** under **Kategorier** eller **Posteringer** for at se alle datoer og konti. Det omfatter også automatiske udeladelser som kortbetalinger og mulige overførsler uden et sikkert match. Søg, vælg kategori eller afgræns perioden efter behov. Fjern markeringen og gem for at medregne en postering igen.
 
-Vælg handlingen **Udelad fra udgifter** i en regel, eller bed chatten om fx “Udelad posteringer med teksten Firmaudlæg, også tidligere køb”. Sletning af reglen ændrer ikke tidligere udeladelser. Hvis en regel anvendes på hele historikken igen, kan tidligere genaktiverede poster blive udeladt igen.
+Åbn en postering, markér **Udelad fra udgifter** og vælg **Udelad også alle tidligere og fremtidige posteringer med samme beskrivelse**. Det virker også på en postering, I allerede har udeladt. Reglen gælder alle konti og datoer og matcher hele beskrivelsen uanset store og små bogstaver. Den erstatter en eventuel kategoriregel med samme præcise tekst. De øvrige posteringer beholder deres kategori.
+
+I kan også vælge **Udelad fra udgifter** i en regel eller bede chatten om fx “Udelad posteringer med teksten Firmaudlæg, også tidligere køb”. Sletning af reglen ændrer ikke tidligere udeladelser. Hvis en regel anvendes på hele historikken igen, kan tidligere genaktiverede poster blive udeladt igen.
 
 Ved opgradering flyttes eventuelle gamle posteringer i kategorien Udlæg til Ukategoriseret med markeringen Udelad fra udgifter. Tidligere regler for Udlæg bliver til regler, der udelader posteringer.
 
@@ -83,11 +101,21 @@ Købsdatoen afgør perioden. Begge grænser er inklusive. En uge går fra mandag
 
 Filteret følger med, når I skifter periode eller sammenligning og åbner alle de viste posteringer. Grafen, nettobeløbene, spareforslagene og det typiske forbrug beregnes for de valgte kategorier samlet. Vægtene beregnes på ny for udvalget. Perioder med udgifter i andre kategorier tæller som nul, hvis I ikke har købt noget i de valgte kategorier. Filteret ændrer ingen posteringer. Ved genindlæsning vises alle kategorier igen.
 
+### Forbrug pr. uge eller måned
+
+Vælg **Pr. uge** for at se nettoudgifterne i søjler for en periode på højst to måneder. Ugerne går fra mandag til søndag. Ved længere perioder skifter knappen til **Pr. måned**. Begge visninger beholder den valgte periode. Vælg **Seneste 12 måneder** i periodevælgeren for at se de seneste 12 afsluttede måneder.
+
+For at følge dagligvarer kan I vælge **Alle kategorier**, trykke på **Kun** ud for **Dagligvarer** og bekræfte. Vælg også fx **Transport** for at se begge dele i samme søjle. Den blå linje viser summen for hver uge eller måned. Tryk på en farve i søjlen for at se kategoriens beløb. Den stiplede linje viser den valgte sammenligning for hver gruppe, når der er data til det.
+
+Kun de valgte datoer tæller med. Åbne punkter markerer en del af en uge eller måned eller ufuldstændig kontodækning. Perioder uden data giver et hul i linjen. En dækket periode uden køb i de valgte kategorier tæller som nul.
+
 ### Farver i grafen
 
-Den blå linje viser de samlede nettoudgifter frem til hver dato. Den stiplede linje viser sammenligningen. Hvert farvet felt følger kategoriens farve og viser, hvor meget den bidrager til totalen. Hvis en kategori har flere tilbagebetalinger end køb i kroner, vises den del under nul.
+I **Akkumuleret** viser den blå linje de samlede nettoudgifter frem til hver dato. Den stiplede linje viser sammenligningen. Hvert farvet felt følger kategoriens farve og viser, hvor meget den bidrager til totalen. Grafens akse starter altid ved nul. Negative nettobeløb vises ved nul på grafen og med fortegn i beløbsvisningen.
 
-Tryk på et kategorinavn under grafen for at fremhæve feltet. Tryk igen for at fjerne fremhævningen. Vælg **+ flere** for at se alle kategorier og beløb. Tryk på grafen eller flyt markøren hen over den for at se beløbene frem til en bestemt dag. Med fokus på grafen kan I bruge venstre og højre piletast til at skifte dag og Esc til at lukke visningen.
+Tryk på et kategorinavn under grafen for at fremhæve feltet. Tryk igen for at fjerne fremhævningen. Vælg **+ flere** for at se alle kategorier og beløb. I søjlevisningen viser beløbene under grafen medianen for hver kategori i den valgte periode. Hver vist uge eller måned tæller én gang, også ved delvise uger eller måneder. Uger eller måneder uden køb i kategorien tæller som nul. Huller i grafen tæller ikke med. Ved et lige antal observationer bruges gennemsnittet af de to midterste beløb.
+
+Tryk på grafen eller flyt markøren over den for at se de faktiske beløb for en bestemt uge eller måned. Tryk uden for grafen eller flyt markøren væk for at se medianerne igen. I **Akkumuleret** vises beløbene frem til den valgte dato. Med fokus på grafen kan I bruge venstre og højre piletast til at skifte dag, uge eller måned og Esc til at lukke visningen.
 
 ### Typisk forbrug
 
@@ -104,7 +132,7 @@ Overblikket sammenligner som standard med et vægtet gennemsnit af tidligere net
 - **Forrige periode** går én hel kalenderperiode tilbage. For en igangværende periode tæller højst lige så mange dage som i den valgte periode. **Seneste 3 måneder** og **Seneste 12 måneder** slutter den sidste dag i sidste måned og kan sammenlignes med de 3 eller 12 måneder før. For en valgfri periode på syv dage bruges de syv umiddelbart foregående dage. **Alle datoer** bruger første og sidste gemte post og har derfor ingen tidligere historik.
 - Under **Sammenlign med** kan I flytte hele perioden en uge, en måned, et kvartal eller et år tilbage. Fx sammenlignes december 2025 til november 2026 med september 2025 til august 2026 ved valget **1 kvartal tidligere**. Køb på fælles datoer indgår én gang i hvert beløb. Køb mellem to adskilte perioder indgår i ingen af beløbene. Hele måneder forbliver hele ved flytning med måneder, kvartaler og år. Hvis en dato mangler i den nye måned, bruges månedens sidste dag.
 - Året for slutdatoen bestemmer månedstallene. Alle måneder i året med mindst én medregnet post tæller med, også delvist importerede måneder. Hvis der er data i en måned, tæller en kategori uden køb som nul. Medianen af et lige antal måneder er gennemsnittet af de to midterste beløb. Der afrundes til hele øre.
-- Grafen viser akkumuleret forbrug pr. dag i hver periode. Dækningen estimeres pr. konto ud fra fakturaperioder og yderste bogførte CSV-datoer. Datoerne kan ikke i sig selv bevise, at alle køb er med. Når begge perioder har posteringer, og filerne for hver konto dækker begge perioder, viser Fjord ændringen i kroner. Tryk på en kategori for at se de tilhørende posteringer i begge perioder.
+- Grafen viser enten akkumuleret forbrug pr. dag eller nettoudgifter pr. uge eller måned. Dækningen estimeres pr. konto ud fra fakturaperioder og yderste bogførte CSV-datoer. Datoerne kan ikke i sig selv bevise, at alle køb er med. Når begge perioder har posteringer, og filerne for hver konto dækker begge perioder, viser Fjord ændringen i kroner. Tryk på en kategori for at se de tilhørende posteringer i begge perioder.
 - Ved en stigning fremhæver Fjord den forretning, hvor nettoudgiften er steget mest. Ved et fald vises det største fald. Hvis beløbene er ens, eller datagrundlaget er ufuldstændigt, vises den største positive nettoudgift i den valgte periode. Fjord samler ens beskrivelser på tværs af konti og ser bort fra forskelle i store og små bogstaver og ekstra mellemrum.
 
 ## Spareforslag

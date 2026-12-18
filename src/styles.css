@@ -2187,6 +2187,17 @@ dialog[open] .inside > .block.dark {
 .expenseFields .section + label {
   margin-top: 10px;
 }
+.expenseFields .exclusionRule {
+  margin: 10px 0 6px 27px;
+}
+.expenseFields button.resetSavings {
+  display: block;
+  color: var(--accent);
+  margin-top: 6px;
+}
+.expenseFields .check:has(input:disabled) {
+  color: var(--secondary);
+}
 .categoryName {
   margin-top: 8px;
 }
@@ -2415,14 +2426,6 @@ dialog .investmentTotals dd {
   font-size: 14px;
 }
 @media (max-width: 520px) {
-  nav.withInvestments {
-    overflow-x: auto;
-    gap: 5px;
-  }
-  nav.withInvestments button.plain {
-    flex-shrink: 0;
-    padding-inline: 0;
-  }
   .investmentTotals {
     grid-template-columns: 1fr 1fr;
     gap: 12px;
@@ -2432,19 +2435,42 @@ dialog .investmentTotals dd {
   }
 }
 
-@media (max-width: 410px) {
+/* Keep all navigation destinations reachable on narrow screens. */
+@media (min-width: 911px) and (max-width: 1220px) {
+  nav.withInvestments,
+  .top:has(.withInvestments) {
+    gap: 9px;
+  }
+  nav.withInvestments button.plain {
+    padding-inline: 2px;
+  }
+}
+@media (max-width: 740px) {
+  nav {
+    gap: 5px;
+  }
+  nav button.plain {
+    padding-inline: 0;
+  }
+}
+@media (max-width: 600px) {
+  nav,
   nav.withInvestments {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-auto-rows: 36px;
     height: auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 36px;
     font-size: 13px;
     row-gap: 0;
+  }
+  nav.withInvestments {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    font-size: clamp(11px, 3vw, 13px);
   }
 }
 
 /* Let the final amount scroll above the floating chat button. */
-main:has(> .investments) {
+main:has(> .investments, > .savingsHeading) {
   padding-bottom: max(88px, calc(env(safe-area-inset-bottom) + 72px));
 }
 .depotActions {
@@ -3028,4 +3054,13 @@ main:has(> .investments) {
   .chart .monthTick {
     font-size: 10px;
   }
+}
+
+.bandKey .legendDate {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chartMode button {
+  white-space: nowrap;
 }

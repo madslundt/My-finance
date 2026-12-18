@@ -24,11 +24,17 @@ Med [Enable Banking](docs/enable-banking.md) kan Fjord hente bogførte postering
 
 1. Vælg **Importér**. Markér alle årets PDF-fakturaer på én gang. Gennemgå forhåndsvisningen og vælg **Bekræft import**. Fjord viser fejl og dubletter for hver fil. Der er plads til 24 fakturaer, højst 12 MB pr. fil og 48 MB i alt.
 2. Importér eventuelle CSV-filer én ad gangen. Brug samme kontonavn ved hver import fra samme konto. Undersøg **Udeladt** og **Ukategoriseret** under **Posteringer**. Tryk på en post for at ændre kategorien eller udelade den.
-3. **Overblik** åbner på denne måned. Tryk på perioden for at vælge uge, måned, kvartal, år, de seneste 3 eller 12 hele måneder, alle datoer eller en valgfri periode. Tryk på **Alle kategorier** for at følge fx dagligvarer alene eller fravælge enkelte kategorier. Som standard sammenligner Fjord med **Typisk forbrug** ud fra op til to års historik. Tryk på **Datagrundlag** for at se perioderne og deres vægt. Under **Sammenlign med** kan I også vælge forrige periode eller flytte sammenligningen en uge, måned, et kvartal eller et år tilbage. Vælg **Se alle** ved kategorierne for at se begge beløb pr. kategori og årets månedlige gennemsnit og median.
+3. **Overblik** åbner på denne måned. Tryk på perioden for at vælge uge, måned, kvartal, år, de seneste 3 eller 12 hele måneder, alle datoer eller en valgfri periode. Tryk på **Alle kategorier** for at følge fx dagligvarer alene eller fravælge enkelte kategorier. Skift fra **Akkumuleret** til **Pr. uge** for perioder på op til to måneder eller **Pr. måned** for længere perioder. Under søjlerne vises medianen pr. kategori for de valgte uger eller måneder. Tryk på grafen for at se beløb for en bestemt uge eller måned. Som standard sammenligner Fjord med **Typisk forbrug** ud fra op til to års historik. Tryk på **Datagrundlag** for at se perioderne og deres vægt. Under **Sammenlign med** kan I også vælge forrige periode eller flytte sammenligningen en uge, måned, et kvartal eller et år tilbage. Vælg **Se alle** ved kategorierne for at se begge beløb pr. kategori og årets månedlige gennemsnit og median.
 4. Under **Spareforslag** kan I vælge **Prøv med egne tal** for at se købene og regne på et alternativ. Kontrollér datagrundlaget, før I vurderer forslaget. En faktura kan dække dele af to måneder. For at få hele december med kan I få brug for januar-fakturaen fra året efter.
 5. Under **Filer** kan I gennemgå posteringerne fra en enkelt import eller slette den igen.
 
 Fjord skjuler [overførsler mellem egne bankkonti](docs/how-it-works.md#overførsler-mellem-egne-konti), når begge poster entydigt angiver samme afsender, modtager, dato og beløb. To ens beløb på samme dato er ikke nok.
+
+## Opsparing
+
+Vælg **Opsparing → Vælg overførsler**. Markér jeres opsparingskonti, eller vælg **Til opsparing** ud for en udeladt bankpost. Vælg **Gem valg**. Fjord viser opsparing, investering og samlet netto pr. måned. Tryk på en måned for at se de enkelte overførsler.
+
+Fjord bruger automatisk Nordnets indbetalinger og hævninger. [Læs om beregningen](docs/how-it-works.md#opsparing), hvis I også importerer overførslerne fra banken.
 
 ## Investeringer
 

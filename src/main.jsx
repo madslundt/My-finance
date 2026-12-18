@@ -1,4 +1,5 @@
 import { Investments } from "./Investments";
+import { Savings } from "./Savings";
 import { Categories, ManageDialog, describePlan } from "./Categories";
 import { Suggestions } from "./Suggestions";
 import { Settings } from "./Settings";
@@ -297,6 +298,7 @@ function App() {
               "Overblik",
               "Posteringer",
               "Kategorier",
+              "Opsparing",
               ...(book.investments.length ? ["Investeringer"] : []),
               "Filer",
               "Indstillinger",
@@ -319,7 +321,7 @@ function App() {
         </div>
       </header>
       <main className="shell">
-        {tab !== "Investeringer" && (
+        {tab !== "Investeringer" && tab !== "Opsparing" && (
           <div className="heading">
             <h1>
               {organize
@@ -362,7 +364,9 @@ function App() {
                 </button>
               ),
           )}
-        {tab === "Investeringer" ? (
+        {tab === "Opsparing" ? (
+          <Savings {...{ book, refresh, upload }} />
+        ) : tab === "Investeringer" ? (
           <Investments
             key={filters.batch || book.investment_imports[0]?.id}
             rows={book.investments}
@@ -398,7 +402,7 @@ function App() {
         ) : overview ? (
           <Overview
             book={overviewBook}
-            {...{ period, report, changePeriod }}
+            {...{ period, report }}
             changeComparison={(comparison) => changePeriod(period, comparison)}
             openCategory={(category) =>
               go("Posteringer", { categories: [category] })

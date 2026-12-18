@@ -73,91 +73,136 @@ function stackedSeries(totals, split) {
   return { record, result, points };
 }
 
-// Separate the two sides of zero to avoid drawing across other categories
-// when a refund moves a cumulative balance from one side to the other.
+// Keep signed balances for totals and tooltips. Only positive spending
+// occupies an area above the zero line.
 export function areaPath(values, x, y) {
-  function shape(positive) {
-    if (!values.some((v) => (positive ? v.amount > 0 : v.amount < 0)))
-      return "";
-    const inner = (v) => (positive ? v.positive : v.negative);
-    const outer = (v) =>
-      inner(v) + (positive ? Math.max(v.amount, 0) : Math.min(v.amount, 0));
-    const point = (v, value) => x(v.day).toFixed(3) + " " + y(value).toFixed(3);
-    const edge = values.map((v) => point(v, outer(v)));
-    for (let i = values.length - 1; i >= 0; i--)
-      edge.push(point(values[i], inner(values[i])));
-    return "M" + edge.join("L") + "Z";
-  }
-  return shape(true) + shape(false);
+  if (!values.some((v) => v.amount > 0)) return "";
+  const point = (v, value) => x(v.day).toFixed(3) + " " + y(value).toFixed(3);
+  const edge = values.map((v) => point(v, v.positive + Math.max(v.amount, 0)));
+  for (let i = values.length - 1; i >= 0; i--)
+    edge.push(point(values[i], values[i].positive));
+  return "M" + edge.join("L") + "Z";
 }
 
-// Both ends of the selected range are inclusive, even for partial months.
-function monthRanges(start, end) {
+export function spendingScale(max) {
+  const extent = Math.max(100, max);
+  const step = 10 ** Math.floor(Math.log10(extent / 5));
+  const unit = [1, 2, 2.5, 5, 10].find((n) => n * step >= extent / 8) * step;
+  const top = Math.ceil(extent / unit);
+  return {
+    top,
+    unit,
+    y: (value) => 100 * (1 - Math.max(0, value) / (top * unit)),
+  };
+}
+
+// The inclusive window ends the day before the corresponding date two
+// months later, or at the end of that month if the date doesn't exist.
+export function chartGrouping({ start, end }) {
+  const target = calendarPeriod("month", start, 2);
+  const boundary = addDays(target.start, Number(start.slice(-2)) - 2);
+  return end <= (boundary < target.end ? boundary : target.end)
+    ? "week"
+    : "month";
+}
+
+function groupRanges(start, end, kind) {
   const ranges = [];
   for (let i = 0; ; i++) {
-    const month = calendarPeriod("month", start, i);
-    const first = i ? month.start : start;
-    const last = month.end < end ? month.end : end;
+    const period = calendarPeriod(kind, start, i);
+    const first = i ? period.start : start;
+    const last = period.end < end ? period.end : end;
     ranges.push({
       start: first,
       end: last,
-      partial: first !== month.start || last !== month.end,
+      partial: first !== period.start || last !== period.end,
     });
     if (last === end) return ranges;
   }
 }
 
-function previousMonths(book, report, months, covered) {
+// When a reference has different weekdays, align it by elapsed days.
+// Keep a longer or shorter final month inside the report's exact boundaries.
+function alignedRanges(groups, start, end) {
+  const offset = daysBetween(groups[0].start, start);
+  const ranges = [];
+  for (const [i, group] of groups.entries()) {
+    const first = addDays(group.start, offset);
+    if (first > end) break;
+    const through = addDays(group.end, offset);
+    ranges.push({
+      start: first,
+      end: i === groups.length - 1 || through > end ? end : through,
+      partial: true,
+    });
+  }
+  return ranges;
+}
+
+// Ranges are sorted, non-overlapping and contiguous. A binary search works
+// for full months, clipped weeks and shifted reference windows alike.
+function groupIndex(ranges, day) {
+  let low = 0,
+    high = ranges.length - 1;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (ranges[mid].end < day) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function previousGroups(book, report, groups, covered, kind) {
   const { previous_start: start, previous_end: end } = report;
-  // A week shift or an equal-length custom period can cross month boundaries.
-  // Match elapsed days in that case, keeping the exact dates for the tooltip.
   const byDays =
+    kind === "week" ||
     book.comparison === "week" ||
-    book.period?.kind === "week" ||
     (book.comparison === "previous" &&
       ["custom", "all"].includes(book.period?.kind));
-  const offset = byDays ? daysBetween(report.start, start) : 0;
   const ranges = byDays
-    ? months.map((m) => ({
-        start: addDays(m.start, offset),
-        end: addDays(m.end, offset),
-        partial: true,
-      }))
-    : monthRanges(start, end);
-  const last = ranges.slice(0, months.length).map((range, day) => ({
+    ? alignedRanges(groups, start, end)
+    : groupRanges(start, end, "month");
+  const last = ranges.slice(0, groups.length).map((range, day) => ({
     ...range,
     day,
     value: covered(range.start, range.end) ? 0 : null,
   }));
-  const buckets = new Map(
-    last.map((m) => [(byDays ? months[m.day] : m).start.slice(0, 7), m]),
-  );
   for (const row of book.rows) {
     if (row.excluded || row.day < start || row.day > end) continue;
-    const date = byDays ? addDays(row.day, -offset) : row.day;
-    const bucket = buckets.get(date.slice(0, 7));
+    const bucket = last[groupIndex(ranges, row.day)];
     if (bucket?.value != null) bucket.value += row.cents;
   }
   return last.some((m) => m.value != null) ? last : [];
 }
 
-export function monthlySeries(book, report) {
+// Use exactly the groups shown, including clipped dates and zero-spend
+// groups. A gap without data contributes no observation.
+function categoryMedian(values, points) {
+  const amounts = values
+    .filter((_, i) => points[i].value != null)
+    .map((v) => v.amount)
+    .sort((a, b) => a - b);
+  if (!amounts.length) return null;
+  const middle = Math.floor(amounts.length / 2);
+  return amounts.length % 2
+    ? amounts[middle]
+    : (amounts[middle - 1] + amounts[middle]) / 2;
+}
+
+export function groupedSeries(book, report, kind) {
   const { start, end, baseline } = report;
-  const months = monthRanges(start, end);
+  const groups = groupRanges(start, end, kind);
   const covered = coverageFor(book.imports);
   const totals = new Map();
-  const buckets = months.map(() => new Map());
-  const byMonth = new Map(
-    months.map((m, i) => [m.start.slice(0, 7), buckets[i]]),
-  );
+  const buckets = groups.map(() => new Map());
   for (const row of book.rows) {
     if (row.excluded || row.day < start || row.day > end) continue;
-    const bucket = byMonth.get(row.day.slice(0, 7));
+    const bucket = buckets[groupIndex(groups, row.day)];
     bucket.set(row.category, (bucket.get(row.category) ?? 0) + row.cents);
     totals.set(row.category, (totals.get(row.category) ?? 0) + row.cents);
   }
   const stack = stackedSeries(totals, true);
-  months.forEach((range, i) => {
+  groups.forEach((range, i) => {
     const bucket = buckets[i];
     const missing =
       !bucket.size &&
@@ -170,27 +215,31 @@ export function monthlySeries(book, report) {
   });
   let last = [];
   if (baseline?.series) {
-    // Difference the rounded end points so the monthly reference adds up
-    // to the exact period estimate, including a partial final month.
+    // Difference the rounded end points so the grouped reference adds up
+    // to the exact period estimate, including a partial final group.
     let before = 0;
-    last = months.map((month, day) => {
-      const through = baseline.series[daysBetween(start, month.end)];
+    last = groups.map((group, day) => {
+      const through = baseline.series[daysBetween(start, group.end)];
       const value = through - before;
       before = through;
       return { day, value };
     });
   } else if (!baseline && report.last != null) {
-    last = previousMonths(book, report, months, covered);
+    last = previousGroups(book, report, groups, covered, kind);
   }
-  return { ...stack.result(), last };
+  const result = stack.result();
+  for (const band of result.bands) {
+    band.median = categoryMedian(band.values, result.points);
+  }
+  return { ...result, last };
 }
 
 export function columnPath(values, x, y, count) {
   const half = Math.min(12, 34 / count);
   return values
     .map((v) => {
-      if (!v.amount) return "";
-      const base = v.amount > 0 ? v.positive : v.negative;
+      if (v.amount <= 0) return "";
+      const base = v.positive;
       const center = x(v.day);
       return `M${center - half} ${y(base)}V${y(base + v.amount)}H${center + half}V${y(base)}Z`;
     })

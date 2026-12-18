@@ -38,7 +38,10 @@ from ledger import (
     ledger,
     parse_statement,
     period_report,
+    remember_savings,
     report,
+    savings_eligible,
+    savings_sources,
     update_investment_aliases,
 )
 from model_config import current, router
@@ -236,7 +239,7 @@ def book(
     baseline: BaselineMode | None = None,
     category: Annotated[list[str] | None, Query()] = None,
 ):
-    data = ledger()
+    data = ledger(include_savings=True)
     data["llm"] = current().public()
     data["banks"] = bank.connections()
     if start or end or previous_start or previous_end is not None or category:
@@ -257,6 +260,42 @@ def book(
     months = sorted({r["day"][:7] for r in data["rows"]})
     data["reports"] = {m: report(m, data) for m in months}
     return data
+
+
+SavingsKind = Literal["", "cash", "withdraw", "nordnet", "invest", "divest"]
+
+
+class SavingsChanges(BaseModel, extra="forbid"):
+    changes: dict[str, SavingsKind | Literal["account"]]
+    stop: set[str] = Field(default_factory=set)
+
+
+@app.patch("/api/savings")
+def edit_savings(change: SavingsChanges):
+    if not change.changes and not change.stop:
+        raise HTTPException(422, "Vælg en ændring.")
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        for merchant in change.stop:
+            db.execute(
+                "DELETE FROM savings_rules WHERE pattern=?", (merchant.casefold(),)
+            )
+        sources = savings_sources(db)
+        for key, kind in change.changes.items():
+            account = key in sources["accounts"]
+            if not account and key not in sources["groups"]:
+                raise HTTPException(409, "Overførslerne er ændret. Genindlæs siden.")
+            if kind and account != (kind == "account"):
+                raise HTTPException(422, "Vælg en gyldig type for overførslen.")
+            if kind:
+                db.execute(
+                    """INSERT INTO savings_sources VALUES(?,?)
+                       ON CONFLICT(key) DO UPDATE SET kind=excluded.kind""",
+                    (key, kind),
+                )
+            else:
+                db.execute("DELETE FROM savings_sources WHERE key=?", (key,))
+    return {"ok": True}
 
 
 class InvestmentNames(BaseModel, extra="forbid"):
@@ -354,6 +393,9 @@ class Edit(BaseModel):
     category: str | NewCategory
     exclude: bool
     remember: bool = False
+    remember_exclusion: bool = False
+    remember_savings: bool = False
+    savings: SavingsKind | None = None
 
 
 def expense_category(db, category):
@@ -402,21 +444,54 @@ def edit_expenses(change: BulkEdit):
 
 @app.patch("/api/expense/{row_id}")
 def edit(row_id: int, change: Edit):
+    if change.remember_savings and (
+        not change.savings
+        or not change.exclude
+        or change.remember
+        or change.remember_exclusion
+    ):
+        raise HTTPException(422, "Vælg en type under Opsparing og kun én regel.")
+    if change.remember_exclusion and (not change.exclude or change.remember):
+        raise HTTPException(422, "Vælg kun én regel, og markér Udelad fra udgifter.")
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT * FROM visible_expenses WHERE id=?", (row_id,)
+            """SELECT e.*,i.source FROM visible_expenses e
+               JOIN imports i ON i.id=e.batch WHERE e.id=?""",
+            (row_id,),
         ).fetchone()
         if not row:
             raise HTTPException(404, "Posteringen findes ikke længere.")
+        if "savings" in change.model_fields_set:
+            if not change.exclude or not savings_eligible(row):
+                raise HTTPException(422, "Vælg en udeladt bankpost til opsparing.")
+            # Null follows the shared setting. An empty string opts this row out.
+            if change.remember_savings:
+                remember_savings(db, row["merchant"], change.savings)
+            elif change.savings is None:
+                db.execute("DELETE FROM savings_entries WHERE expense=?", (row_id,))
+            else:
+                db.execute(
+                    """INSERT INTO savings_entries VALUES(?,?)
+                       ON CONFLICT(expense) DO UPDATE SET kind=excluded.kind""",
+                    (row_id, change.savings),
+                )
         category = expense_category(db, change.category)
-        reason = (row["excluded"] or "Manual") if change.exclude else ""
+        reason = ""
+        if change.exclude:
+            reason = row["excluded"] or (
+                "Rule"
+                if change.remember_exclusion or change.remember_savings
+                else "Manual"
+            )
         db.execute(
             "UPDATE expenses SET category=?,excluded=? WHERE id=?",
             (category, reason, row_id),
         )
-        if change.remember:
-            remember_exact(db, row["merchant"], category)
+        if change.remember or change.remember_exclusion:
+            remember_exact(
+                db, row["merchant"], None if change.remember_exclusion else category
+            )
     return {"ok": True}
 
 

@@ -1,4 +1,5 @@
 import { InvestmentPreview } from "./Investments";
+import { savingsKinds } from "./savingsData";
 import {
   CategoryBadge,
   CategoryFields,
@@ -517,10 +518,21 @@ export function Edit({ entry, book, close, refresh }) {
     [draft, setDraft] = useState(null),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false),
-    [exclude, setExclude] = useState(!!entry.excluded),
-    [remember, setRemember] = useState(false),
+    [excluded, setExcluded] = useState(!!entry.excluded),
+    [savings, setSavings] = useState(entry.savings?.override),
+    [rule, setRule] = useState(""),
     [error, setError] = useState("");
   const style = draft && (draft.style ?? suggestStyle(book, draft.name));
+  const repeatSavings = rule === "savings";
+  const exclude = excluded || !!savings || rule === "exclude";
+  const savingsKind = exclude ? (savings ?? entry.savings?.default) : "";
+  const exactRule =
+    !bulk &&
+    book.rules.find(
+      (r) =>
+        r.kind === "exact" &&
+        r.pattern.toLowerCase() === entry.merchant.toLowerCase(),
+    );
   function changeDraft(next) {
     setDraft(next);
     setError("");
@@ -545,7 +557,18 @@ export function Edit({ entry, book, close, refresh }) {
         } else {
           await api(
             "expense/" + entry.id,
-            { category: target, exclude, remember },
+            {
+              category: target,
+              exclude,
+              remember: rule === "category",
+              remember_exclusion: rule === "exclude",
+              remember_savings: repeatSavings,
+              savings: repeatSavings
+                ? savingsKind
+                : exclude && savings !== entry.savings?.override
+                  ? savings
+                  : undefined,
+            },
             "PATCH",
           );
         }
@@ -630,25 +653,121 @@ export function Edit({ entry, book, close, refresh }) {
             <label className="check">
               <input
                 type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
+                checked={rule === "category"}
+                disabled={rule === "exclude" || repeatSavings}
+                onChange={(e) => setRule(e.target.checked ? "category" : "")}
               />
               Brug kategorien til alle tidligere og fremtidige posteringer med
               samme beskrivelse
             </label>
+            {entry.savings && (
+              <>
+                <label>
+                  Opsparing
+                  <select
+                    value={savingsKind}
+                    onChange={(e) => {
+                      const kind = e.target.value;
+                      if (!kind && repeatSavings) setRule("");
+                      setSavings(kind === entry.savings.default ? null : kind);
+                      if (kind && kind === entry.savings.default)
+                        setExcluded(true);
+                    }}
+                  >
+                    {Object.entries(savingsKinds).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {savingsKind && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={repeatSavings}
+                      disabled={rule === "category"}
+                      onChange={(e) =>
+                        setRule(e.target.checked ? "savings" : "")
+                      }
+                    />
+                    Brug samme valg under Opsparing til alle tidligere og
+                    fremtidige posteringer med samme beskrivelse
+                  </label>
+                )}
+                <small>
+                  {repeatSavings
+                    ? "Gælder alle bankkonti. Det erstatter tidligere opsparingsvalg på matchende bankposter og udelader dem fra udgifter."
+                    : entry.savings.rule
+                      ? "Nye bankposter med denne beskrivelse får automatisk valget “" +
+                        savingsKinds[entry.savings.rule] +
+                        "”."
+                      : "Overførsler udelades fra udgifter. Valget gælder kun denne postering."}
+                  {savingsKind === "nordnet" &&
+                    " Fjord bruger Nordnets egne beløb, når I har importeret indbetalinger eller hævninger i DKK."}
+                  {entry.savings.default &&
+                    " Det fælles valg er “" +
+                      savingsKinds[entry.savings.default] +
+                      "”."}
+                  {!repeatSavings &&
+                    exclude &&
+                    entry.savings.override != null &&
+                    savings != null && (
+                      <button
+                        className="plain resetSavings"
+                        type="button"
+                        onClick={() => setSavings(null)}
+                      >
+                        Følg fælles valg
+                      </button>
+                    )}
+                </small>
+              </>
+            )}
             <label className="check">
               <input
                 type="checkbox"
                 checked={exclude}
-                onChange={(e) => setExclude(e.target.checked)}
+                onChange={(e) => {
+                  setExcluded(e.target.checked);
+                  if (!e.target.checked && entry.savings) setSavings(null);
+                  if (rule === "exclude" || repeatSavings) setRule("");
+                }}
               />
               Udelad fra udgifter{" "}
               {entry.excluded ? " · " + da(entry.excluded) : ""}
             </label>
-            <small>
-              Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
-              posteringen igen.
-            </small>
+            {exclude && !repeatSavings && (
+              <label className="check exclusionRule">
+                <input
+                  type="checkbox"
+                  checked={rule === "exclude"}
+                  disabled={rule === "category"}
+                  onChange={(e) => setRule(e.target.checked ? "exclude" : "")}
+                />
+                Udelad også alle tidligere og fremtidige posteringer med samme
+                beskrivelse
+              </label>
+            )}
+            {rule === "exclude" ? (
+              <small>
+                Gælder alle konti. De øvrige posteringer beholder deres
+                kategori.
+                {exactRule &&
+                  !exactRule.exclude &&
+                  " Dette erstatter den nuværende kategoriregel for beskrivelsen."}
+              </small>
+            ) : rule === "category" && exclude ? (
+              <small>
+                Fjern markeringen ved kategorireglen for at gemme en regel om
+                udeladelse.
+              </small>
+            ) : savingsKind ? null : (
+              <small>
+                Brug dette til fx udlæg. Kategorien bevares, og I kan medregne
+                posteringen igen.
+              </small>
+            )}
           </>
         )}
       </fieldset>

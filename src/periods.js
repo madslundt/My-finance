@@ -23,6 +23,12 @@ export function calendarPeriod(kind, day = today(), offset = 0) {
     end: iso(Date.UTC(date.getUTCFullYear(), m + span, 0)),
   };
 }
+export function isoWeekNumber(day) {
+  // ISO weeks belong to the year of their Thursday, even across New Year.
+  const thursday = addDays(calendarPeriod("week", day).start, 3);
+  const yearStart = thursday.slice(0, 4) + "-01-01";
+  return 1 + Math.floor(daysBetween(yearStart, thursday) / 7);
+}
 // Clamp dates such as March 31 to the last day of the destination month.
 function moveMonths(day, offset) {
   const date = new Date(day);

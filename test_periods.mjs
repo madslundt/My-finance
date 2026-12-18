@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   calendarPeriod,
+  isoWeekNumber,
   lastMonths,
   shift,
   periodParams,
@@ -62,6 +63,13 @@ test("weeks start Monday across New Year and the DST change", () => {
     shift(calendarPeriod("week", "2026-03-29"), 1).start,
     "2026-03-30",
   );
+});
+test("ISO week numbers handle partial weeks and New Year", () => {
+  assert.equal(isoWeekNumber("2025-12-29"), 1);
+  assert.equal(isoWeekNumber("2026-01-04"), 1);
+  assert.equal(isoWeekNumber("2026-12-18"), 51);
+  assert.equal(isoWeekNumber("2027-01-01"), 53);
+  assert.equal(isoWeekNumber("2027-01-04"), 1);
 });
 test("calendar periods use complete previous months, quarters and years", () => {
   assert.deepEqual(periodParams(calendarPeriod("month", "2024-02-20")), {

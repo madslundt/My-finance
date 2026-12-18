@@ -4,6 +4,7 @@ import {
   comparisons,
   comparisonLabel,
   calendarPeriod,
+  isoWeekNumber,
 } from "./periods";
 import { useState, useMemo } from "react";
 import { Info, ChevronRight } from "lucide-react";
@@ -87,7 +88,7 @@ function groupTicks(points, weekly) {
     .map(({ day, start }) => ({
       day,
       label: weekly
-        ? Number(start.slice(-2)) + "/" + Number(start.slice(5, 7))
+        ? `Uge ${isoWeekNumber(start)}`
         : new Date(start).toLocaleDateString("da-DK", {
             timeZone: "UTC",
             month: "short",

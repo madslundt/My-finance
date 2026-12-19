@@ -93,6 +93,7 @@ body:has(dialog[open]) {
 }
 button,
 input,
+.chat textarea,
 select {
   font: inherit;
   letter-spacing: inherit;
@@ -157,6 +158,7 @@ button.square {
 }
 button:focus-visible,
 select:focus-visible,
+.chat textarea:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -164,7 +166,8 @@ input:focus-visible {
 select {
   cursor: pointer;
 }
-input::placeholder {
+input::placeholder,
+.chat textarea::placeholder {
   color: var(--subtle);
   opacity: 1;
 }
@@ -1024,6 +1027,7 @@ input[type="checkbox"] {
 }
 .user p {
   margin: 0;
+  white-space: pre-wrap;
 }
 .assistant {
   margin-bottom: 20px;
@@ -1033,12 +1037,18 @@ input[type="checkbox"] {
   gap: 8px;
 }
 .chat form {
+  align-items: flex-end;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-.chat input {
+.chat textarea {
   flex: 1;
   font-size: 16px;
+  line-height: 20px;
+  padding-block: 9px;
+  field-sizing: content;
+  max-height: 120px;
+  resize: none;
 }
 .thinking svg {
   animation: spin 1s linear infinite;

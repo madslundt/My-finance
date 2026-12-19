@@ -878,12 +878,18 @@ export function Chat({
           send(draft);
         }}
       >
-        <input
+        <textarea
           placeholder="Skriv til Fjord…"
           aria-label="Besked"
           value={draft}
           maxLength={2000}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+              return;
+            e.preventDefault();
+            e.currentTarget.form.requestSubmit();
+          }}
         />
         <button
           className="dark square"
